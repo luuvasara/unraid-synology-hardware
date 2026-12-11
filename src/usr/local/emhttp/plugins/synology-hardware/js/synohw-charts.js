@@ -469,13 +469,17 @@
       for (k in h.cores) h.cores[k].splice(0, cut);
     }
     h.now = d.now; h.exists = d.exists;
-    if ((!n0 && h.t.length) || hasDx() !== dx0) { rebuild(); return; }   // first rows, or the DX chart appears/disappears
+    if ((!n0 && h.t.length) || hasDx() !== dx0 || S.regroup) { S.regroup = false; rebuild(); return; }   // first rows, the DX chart appears/disappears, or a disk changed unit
     if (S.charts.temp) { S.charts.temp.setData(tempData()); S.charts.duty.setData(dutyData()); if (S.charts.dx) S.charts.dx.setData(dxData()); if (S.charts.dxtemp) S.charts.dxtemp.setData(dxTempData()); updateValues(S.hoverIdx); coverage(); aria(); }
     else coverage();
   }
+  function grouping() { return dsKeys().join(' ') + ' | ' + dxKeys().join(' '); }
   function update(r) {
+    var g = grouping();
     if (r.meta) S.meta = r.meta;
+    S.regroup = !!S.hist && grouping() !== g;   // a disk now belongs to the other unit: lines and legends are built again, not fed
     if (r.hist) append(r.hist);
+    if (S.regroup) { S.regroup = false; if (!S.loading) rebuild(); }   // append() did not get that far (while loading, the load builds them)
     if (r.sweep) sweepUpdate(r.sweep);
   }
 

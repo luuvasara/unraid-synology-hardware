@@ -191,5 +191,15 @@ check('history: the request for a range has a time limit too (the polls wait for
   return (o.timeout >= 5000 && o.timeout <= 120000 && String(o.type || o.method).toUpperCase() === 'POST') || 'sent without a time limit: ' + JSON.stringify(o);
 });
 
+/* ---- a disk that changes unit ---- */
+check('graphs: a disk that now belongs to the other unit moves to that unit\'s graph (every graph gets as many columns as it has lines)', function () {
+  const T = page(); T.answer(T.loads()[0], whole(86400, [-100, -50]));
+  const lines0 = T.chart('synohw-chart-temp').series.length, dx0 = T.chart('synohw-chart-dxtemp');
+  T.tick(); T.answer(T.polls()[0], more(86400, -50, [-20], { parity: 'ds', disk1: 'dx' }));
+  const main = T.chart('synohw-chart-temp'), dx = T.chart('synohw-chart-dxtemp'), bad = T.misfits(), labels = function (u) { return u && u.series.slice(1).map(function (s) { return s.label; }); };
+  return (lines0 === 4 && dx0 === null && !bad.length && main && main.series.length === 3 && dx && dx.series.length === 2 && /^disk1/.test(dx.series[1].label) && same(T.x(), [-100, -50, -20]) && T.loads().length === 1)
+    || { misfits: bad, mainUnitLines: labels(main), expansionUnitLines: labels(dx), graph: T.x() };
+});
+
 console.log('charts_test: ' + passes + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);
