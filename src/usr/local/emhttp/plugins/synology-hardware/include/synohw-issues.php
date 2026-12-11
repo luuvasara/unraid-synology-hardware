@@ -59,7 +59,9 @@ function synohw_issues_collect(array $p, array $cfg = []): array {
   $vid = strtolower(synohw_read("$hb/vendor")) . ':' . strtolower(synohw_read("$hb/device"));
   $rev = strtolower(synohw_read("$hb/revision"));
   $cpu = synohw_cpu_sig(synohw_read($h['cpuinfo']));
-  $c2000 = $vid === '0x8086:0x1f0c' || $cpu['c2000'];
+  // pci.ids lists 8086:1f00 to 1f0f, each as "Atom processor C2000 SoC Transaction Router": only such a device has the revision Intel's table means
+  $hb2000 = preg_match('/^0x8086:0x1f0[0-9a-f]$/', $vid) === 1;
+  $c2000 = $hb2000 || $cpu['c2000'];
   $inv = "{$p['run']}/inventory";
   $fwc = synohw_kv("$inv/firmware.txt") ?? [];
   $usbErr = [];
@@ -68,7 +70,7 @@ function synohw_issues_collect(array $p, array $cfg = []): array {
   $mc = synohw_read("{$h['cpusys']}/cpu0/microcode/version");
   $main = synohw_main_model($p);
   $model = $main['model'];
-  return ['vid' => $vid, 'rev' => $rev, 'c2000' => $c2000, 'cpu' => $cpu, 'fw' => $fwc, 'usb_err' => $usbErr, 'rtc' => $rtc,
+  return ['vid' => $vid, 'rev' => $rev, 'c2000' => $c2000, 'hb_c2000' => $hb2000, 'cpu' => $cpu, 'fw' => $fwc, 'usb_err' => $usbErr, 'rtc' => $rtc,
           'microcode' => $mc, 'model' => $model, 'fixed' => ($cfg['AVR54_FIXED'] ?? 'no') === 'yes', 'wol' => $cfg['WOL'] ?? 'keep',
           'data' => $D, 'inv' => $inv, 'disks' => synohw_disks($p)['list'], 'pcidev' => $h['pcidev'], 'dxsys' => $p['dxsys']];
 }
@@ -81,6 +83,9 @@ function synohw_issue_rows(array $x): array {
   $hbTxt = $x['vid'] !== ':' ? 'host bridge 00:00.0 ' . substr($x['vid'], 2, 4) . ':' . substr($x['vid'], 9) . ' rev ' . ($x['rev'] !== '' ? substr($x['rev'], 2) : '?') : 'host bridge 00:00.0 not readable';
   // AVR54
   if (!$x['c2000']) $r[] = ['AVR54: Atom C2000 LPC clock (unit may stop booting for good)', 'na', 'not affected', $e("No Atom C2000 in this unit ($hbTxt).")];
+  elseif (!$x['hb_c2000']) $r[] = ['AVR54: Atom C2000 LPC clock (unit may stop booting for good)', 'info', 'stepping unknown',
+    $e($x['vid'] !== ':' ? "Atom C2000 by its CPU signature, but $hbTxt is not the C2000 host bridge (8086:1f00 to 1f0f), so its revision does not tell the stepping."
+                         : "Atom C2000 by its CPU signature; $hbTxt, so the stepping is not known.")];
   elseif ($x['rev'] === '0x03') $r[] = ['AVR54: Atom C2000 LPC clock (unit may stop booting for good)', 'ok', 'fixed silicon (C0)', $e("$hbTxt: revision 03 = C0, the stepping Intel fixed. ") . "Source: $spec, Table 8 (PCI Rev ID 2 = B0, 3 = C0)."];
   elseif ($x['rev'] === '0x02') {
     $where = $x['model'] === 'DS2415+' ? 'Instructions for the DS2415+: ' . $link(SYNOHW_AVR54_GUIDE, 'Fixing the Synology DS2415+ (resistor between header pins 1 and 6)') . '.'

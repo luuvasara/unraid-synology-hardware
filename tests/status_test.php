@@ -458,6 +458,13 @@ ok('26b AVR54: owner confirmed the resistor (AVR54_FIXED=yes) -> "resistor fitte
 ok('26b AVR54: rev 03 = C0 -> "fixed silicon (C0)"', $a[1] === 'ok' && strpos($a[2], 'fixed silicon') === 0, json_encode($a));
 [$ir, $fr2] = $iss($mkI('0x02', '0x5904', '142')); $a = $find($ir, 'AVR54');
 ok('26b AVR54: no Atom C2000 -> "not affected", and no AVR49/AVR35/I354 rows', $a[1] === 'na' && $a[2] === 'not affected' && !$find($ir, 'AVR49') && !$find($ir, 'AVR35') && !$find($fr2, 'Intel I354'), json_encode($ir));
+[$ir] = $iss($mkI('0x03', '0x1237')); $a = $find($ir, 'AVR54');
+ok('AVR54: C2000 by the CPU signature but 00:00.0 is another device (8086:1237) at rev 03 -> "stepping unknown" naming the device, never "fixed silicon (C0)"',
+   $a[1] === 'info' && $a[2] === 'stepping unknown' && strpos($a[3], '8086:1237') !== false && strpos($a[3], 'not the C2000 host bridge') !== false, json_encode($a));
+[$ir] = $iss($mkI('0x02', '0x1237')); $a = $find($ir, 'AVR54');
+ok('AVR54: the same device at rev 02 -> "stepping unknown", not "affected silicon (B0)"', $a[1] === 'info' && $a[2] === 'stepping unknown', json_encode($a));
+[$ir] = $iss($mkI('0x03', '0x1f00', '142')); $a = $find($ir, 'AVR54');
+ok('AVR54: every C2000 host bridge id counts (8086:1f00 to 1f0f; here 1f00 at rev 03 -> "fixed silicon (C0)")', $a[1] === 'ok' && strpos($a[2], 'fixed silicon') === 0, json_encode($a));
 [$ir, $fr] = $iss($mkI('0x02'));
 $a49 = $find($ir, 'AVR49'); $a35 = $find($ir, 'AVR35'); $rt = $find($ir, 'RTC');
 ok('26b AVR49 info with the BIOS date argument; AVR35 info naming WOL + mechanical off and 4 of 4 igb; RTC okay = ok with the caveat',
