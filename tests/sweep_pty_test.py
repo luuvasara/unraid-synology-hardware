@@ -79,8 +79,9 @@ def kv(path):
     try: return dict(l.split("=", 1) for l in open(path).read().splitlines() if "=" in l)
     except FileNotFoundError: return {}
 def st(): return kv(f"{RUN}/sweep.state")
+PRE = None   # set by a scenario that wants the daemon and all its children on one CPU
 def rc(*args, timeout=60):
-    return subprocess.run([RC, *args], env=env, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run([RC, *args], env=env, capture_output=True, text=True, timeout=timeout, preexec_fn=PRE)
 LONG = "SWEEP_MIN_HOLD=30\nSWEEP_MAX_HOLD=60\n"   # steps that never end by themselves during a scenario
 BASE = "KEEPALIVE_SEC=2\nCPU_PERIOD=1\nDISK_PERIOD=1\nTICK=0.2\nSWEEP_SAMPLE=1\nSWEEP_MIN_HOLD=2\nSWEEP_MAX_HOLD=4\nSWEEP_SETTLE_WINDOW=2\n"
 def start(extra="", cpu=40, d1=31, d2=28):
@@ -319,12 +320,46 @@ def sc_stop_queued():
     r = rc("sweep", "stop")
     check("stop queued: and a normal stop still ends it", r.returncode == 0 and st().get("state") == "stopped", r.stdout + str(st()))
 
+def sc_bytes():
+    # Every MCU byte during a sweep must be counted, also when the bytes come as fast as the daemon can take them and the
+    # main loop collects them 50 times a second. Daemon and reader share one CPU here, so the reader is often interrupted
+    # in the middle of writing a byte down, which is where a collector that moves the file away loses it.
+    global PRE
+    cpu = min(os.sched_getaffinity(0))
+    PRE = lambda: os.sched_setaffinity(0, {cpu})
+    try: m = start(LONG + "TICK=0.02\n")
+    finally: PRE = None
+    rc("sweep", "start", "30"); wait_for(lambda: "V30" in vs(m), 5); time.sleep(1.2)
+    def counted():
+        hdr, rows = csv_rows()
+        return sum(int(r[hdr.index(c)]) for r in rows for c in ("mcu_33", "mcu_4b", "mcu_other")) if rows else 0
+    base = counted(); sent = 0; end = time.monotonic() + 8
+    while time.monotonic() < end: sent += os.write(master, b"K3" * 64)
+    last = -1; quiet = 0
+    for _ in range(60):                                  # until the count has stood still for 3 s
+        time.sleep(1); c = counted(); quiet = quiet + 1 if c == last else 0; last = c
+        if quiet >= 3: break
+    size = os.path.getsize(f"{RUN}/sweep.bytes") if os.path.exists(f"{RUN}/sweep.bytes") else -1
+    check("bytes: the sweep is still running after the burst (K and 3 never abort)", st().get("state") == "running", str(st()))
+    rc("sweep", "stop"); got = counted() - base
+    check(f"bytes: every MCU byte sent during the sweep is counted ({sent} sent, {got} counted)", sent > 2000 and got == sent, f"lost {sent - got}")
+    check("bytes: the buffer is gone when the sweep ends, nothing left beside it",
+          not glob.glob(f"{RUN}/sweep.bytes*") and not os.path.exists(f"{RUN}/sweep.active"), str(glob.glob(f"{RUN}/sweep.*")))
+    os.write(master, b"K3" * 50); time.sleep(1.5)
+    check("bytes: MCU bytes outside a sweep are not buffered (nothing grows between sweeps)", not glob.glob(f"{RUN}/sweep.bytes*"), str(glob.glob(f"{RUN}/sweep.bytes*")))
+    n = len(events); rc("sweep", "start", "30"); wait_for(lambda: "V30" in vs(n), 5)
+    os.write(master, b"K3K"); time.sleep(2.5); rc("sweep", "stop")
+    hdr, rows = csv_rows()
+    check("bytes: the next sweep starts counting from nothing (3 sent, 3 counted)",
+          sum(int(r[hdr.index(c)]) for r in rows for c in ("mcu_33", "mcu_4b", "mcu_other")) == 3, str([r[-3:] for r in rows]))
+
 SC = {"settle": sc_settle, "maxhold": sc_maxhold, "disk-abort": sc_disk_abort, "cpu-abort": sc_cpu_abort, "byte-abort": sc_byte_abort,
       "unreadable": sc_unreadable, "start-unreadable": sc_start_unreadable, "reassert": sc_reassert, "badplan": sc_badplan,
       "running": sc_running, "restart": sc_restart,
       "start-hot": sc_start_hot,
       "added-disk": sc_added_disk,
-      "stop-queued": sc_stop_queued}
+      "stop-queued": sc_stop_queued,
+      "bytes": sc_bytes}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)

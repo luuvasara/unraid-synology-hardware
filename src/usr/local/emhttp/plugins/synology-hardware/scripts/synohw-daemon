@@ -343,19 +343,29 @@ sweep_state() {
   } >"$SW_STATE.tmp" && mv -f "$SW_STATE.tmp" "$SW_STATE"
 }
 
-# MCU bytes the reader logged since the last call: count '3' and 'K', remember the first other value
+# MCU bytes the reader logged since the last call: count '3' and 'K', remember the first other value.
+# 2026.12.11c: the reader only appends to the file and this side reads on from where it stopped, through one descriptor
+# kept open for the sweep. The file is never renamed or emptied under the reader, so no byte can land where nobody reads.
+# It lives for one sweep: removed when a sweep begins and when it ends (3 characters per MCU byte, in RAM).
+sw_bfd=; sw_bpart=
+sweep_bytes_close() {
+  [ -n "$sw_bfd" ] && exec {sw_bfd}<&-
+  sw_bfd=; sw_bpart=
+}
 sweep_bytes() {
   local h
-  [ -s "$SW_BYTES" ] || return 0
-  mv -f "$SW_BYTES" "$SW_BYTES.rd" 2>/dev/null || return 0
-  while read -r h; do
+  if [ -z "$sw_bfd" ]; then
+    [ -r "$SW_BYTES" ] || return 0
+    exec {sw_bfd}<"$SW_BYTES" || { sw_bfd=; return 0; }
+  fi
+  while IFS= read -r -u "$sw_bfd" h || { sw_bpart+=$h; false; }; do   # a line still being written is kept for the next call
+    h=$sw_bpart$h; sw_bpart=
     case "$h" in
       33) sw_n33=$((sw_n33 + 1)) ;;
       4b) sw_n4b=$((sw_n4b + 1)) ;;
       *)  sw_noth=$((sw_noth + 1)); [ -n "$sw_badbyte" ] || sw_badbyte=$h ;;
     esac
-  done <"$SW_BYTES.rd"
-  rm -f "$SW_BYTES.rd"
+  done
 }
 
 # One reading of every source. Sets sw_row (CSV fields cpu_max,cores...,disks...), sw_temps, sw_cpu, sw_hotv/sw_hotkey
@@ -454,7 +464,7 @@ sweep_finish() {
   synohw_log "SWEEP ${res^^}: $why"
   [[ $flags == *keep* ]] || sweep_to_table
   [[ $flags == *row* ]] && sweep_sample nocheck
-  rm -f "$SW_ACTIVE" "$SW_BYTES" "$SW_BYTES.rd"
+  rm -f "$SW_ACTIVE" "$SW_BYTES" "$SW_BYTES.rd"; sweep_bytes_close
   if [ "$sw_open" = 1 ]; then
     hold=$((EPOCHSECONDS - sw_step_at)); sw_hold_end=$hold
     ok=$(synohw_sweep_settled "$SW_CSV" "$sw_idx" "$SWEEP_SETTLE_WINDOW" "$sw_dt")
@@ -481,7 +491,7 @@ sweep_begin() {
   read -r -a sw_plan <<<"$plan"
   sw_idx=0; sw_duty=-; sw_started=$EPOCHSECONDS; sw_step_at=$EPOCHSECONDS; sw_settled=-; sw_nrows=0; sw_temps=; sw_why=
   sw_rcsv=; sw_rtxt=; sw_open=0; sw_hold_end=0; sw_cols_set=0; sw_n33=0; sw_n4b=0; sw_noth=0; sw_badbyte=
-  rm -f "$SW_CSV" "$SW_STEPS" "$SW_SUM" "$SW_BYTES" "$SW_BYTES.rd" "$SW_STOP"
+  rm -f "$SW_CSV" "$SW_STEPS" "$SW_SUM" "$SW_BYTES" "$SW_BYTES.rd" "$SW_STOP"; sweep_bytes_close
   if ! synohw_sweep_plan_ok "${sw_plan[@]}"; then
     sw_st=aborted; sw_why="bad plan '$plan' (1..$SWEEP_MAX_STEPS steps, each an integer 10..99)"
     synohw_log "SWEEP ABORTED: $sw_why"; sweep_state; return 0
