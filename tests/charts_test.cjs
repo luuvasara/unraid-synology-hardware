@@ -201,5 +201,13 @@ check('graphs: a disk that now belongs to the other unit moves to that unit\'s g
     || { misfits: bad, mainUnitLines: labels(main), expansionUnitLines: labels(dx), graph: T.x() };
 });
 
+/* ---- the server's clock was set back ---- */
+check('history after a clock step back: when the server answers a poll with the whole range again (the page\'s last sample is ahead of its clock), the graph shows that range once and in order, and the poll goes on from its last sample', function () {
+  const T = page(); T.answer(T.loads()[0], whole(86400, [-100, -50]));
+  T.tick(); T.answer(T.polls()[0], more(86400, 0, [-3700, -3650, -3610], DS, -3600));
+  const x = T.x(), p = T.params();
+  return (same(x, [-3700, -3650, -3610]) && p.since === NOW - 3610 && T.loads().length === 1) || { graph: x, poll: p };
+});
+
 console.log('charts_test: ' + passes + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);

@@ -539,5 +539,10 @@ file_put_contents("$H/history.ids", "parity SOME_OTHER-DRIVE 0\ndisk1 {$did['dis
 ok('history of a replaced drive: a slot whose noted drive is not the one in it now shows no min, max or sample count, and says so',
    preg_match('#<td>parity</td><td>.*?</td><td>[^<]*</td><td>-</td><td>-</td><td>0<br><span class="grey-text">new drive, no samples yet</span></td>#s', $tb2) === 1, $tb2);
 
+// 2026.12.11c: a poll whose "samples after" time is ahead of the clock (the clock was set back) gets the whole range, and the reply says so
+$seA = synohw_history_series($ph, 3600); $seB = synohw_history_series($ph, 3600, $t0 + 7200); $seC = synohw_history_series($ph, 3600, $t0 - 700);
+ok('history after a clock step back: a "samples after" time ahead of the clock is not used (the whole hour again, marked since 0); one in the past still gives only the newer samples',
+   count($seA['t']) >= 3 && $seB['t'] === $seA['t'] && $seB['since'] === 0 && $seC['t'] === [$t0 - 600, $t0 - 300] && $seC['since'] === $t0 - 700, json_encode([$seA['t'], $seB['t'], $seB['since'], $seC['t']]));
+
 ok('no PHP notice or warning in the status library', !$warnings, implode('; ', array_slice($warnings, 0, 5)));
 exit($fails ? 1 : 0);

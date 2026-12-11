@@ -761,6 +761,7 @@ function synohw_core_labels(array $p): array {
  * why (one char per row): d disk, c cpu, b both, f floor, n no-data, - unknown (lines written before 2026.10.25f). */
 function synohw_history_series(array $p, int $range, int $since = 0): array {
   $now = $p['now']; $f = "{$p['run']}/history";
+  if ($since > $now) $since = 0;   // 2026.12.11c: the clock was set back since the page's last sample: the whole range again (the reply says since 0)
   $from = max($now - $range, $since + 1);
   $rows = []; $ids = synohw_history_ids($p);
   foreach (synohw_tail_lines($f, SYNOHW_GRAPH_BYTES) as $line) {

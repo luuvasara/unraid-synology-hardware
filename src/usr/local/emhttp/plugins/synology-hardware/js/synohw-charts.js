@@ -450,7 +450,10 @@
   }
   function append(d) {
     var h = S.hist; if (!h || d.range !== S.range) return;
-    if (h.t.length && d.since !== h.t[h.t.length - 1]) return;   // not the samples after our last one: the answer to an older poll
+    if (h.t.length && d.since !== h.t[h.t.length - 1]) {          // not the samples after our last one:
+      if (d.since) return;                                        // the answer to an older poll
+      S.hist = d; rebuild(); return;                              // the whole range (our last sample is ahead of the server's clock, which was set back)
+    }
     var n0 = h.t.length, keysChanged = false, from = d.now - S.range, i, k, cut = 0, dx0 = hasDx();
     Object.keys(d.disks).forEach(function (k) { if (!h.disks[k]) keysChanged = true; });
     Object.keys(d.cores).forEach(function (k) { if (!h.cores[k]) keysChanged = true; });
