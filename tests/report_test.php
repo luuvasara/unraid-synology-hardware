@@ -1,6 +1,6 @@
 <?php
 /* Offline tests for the hardware report anonymiser (include/synohw-anon.php) and the report endpoint (include/report.php).
- * Written: 2026-10-26 (2026.10.26b). usage: php report_test.php <plugin-dir> <scratch-dir>
+ * Written: 2026-10-26 (2026.10.26b). usage: php report_test.php <plugin-dir> <scratch-dir> <fixture-dir (mkfixture.py normal + ov-normal.json)>
  * Planted values of every kind go through the anonymiser; none may survive (case-insensitive search), the same value must get the
  * same placeholder, and harmless look-alikes (PCI addresses, ids, times, versions) must be kept. */
 $plug = $argv[1]; $tmp = $argv[2];
@@ -91,6 +91,69 @@ ok('control: the raw text fails the survival check (' . count($surv0) . ' of ' .
 // placeholders are not re-anonymised, idempotent on a second pass
 [$out2] = synohw_anonymise($out, $k);
 ok('a second pass changes nothing (placeholders are left alone)', $out2 === $out, substr($out2, 0, 400));
+
+// ---- every form a disk id can take in disks.ini / devs.ini (2026.12.11c) ----
+// The id is "<model>_<serial>", and Unraid adds "_3<wwn>" (18 characters) for disks that report a WWN; USB ids end in "-0:0".
+// Before, the text after the LAST underscore was taken as the serial: with a WWN suffix that is the WWN, and the real serial
+// stayed in the report's bay lines (which print the id without the suffix, as the Main page does). An id that has no
+// serial part to tell from the model (no underscore, a part shorter than 6 characters) must be replaced whole.
+$forms = [   // id => what must not be readable afterwards (example values only)
+  'ST4000VN008-2DR166_EXSERIAL0B01_35000c500a1b2c3d4'              => ['EXSERIAL0B01', '5000c500a1b2c3d4'],       // SATA/SAS with the WWN suffix
+  'WDC_WD40EFRX-68N32N0_WD-EXSERIAL0C02'                           => ['WD-EXSERIAL0C02'],                         // SATA without
+  'Samsung_SSD_980_PRO_1TB_EXNVME0SERIAL06'                        => ['EXNVME0SERIAL06'],                         // NVMe
+  'JMicron_Generic_EXUSB0123456789-0:0'                            => ['EXUSB0123456789'],                         // USB bridge, LUN 0
+  'ASMT_2115_EXUSBLUN1SERIAL-0:1'                                  => ['EXUSBLUN1SERIAL'],                         // USB bridge, LUN 1
+  'WD_BLACK_SN850X_2000GB_EX0D3'                                   => ['EX0D3', 'WD_BLACK_SN850X_2000GB_EX0D3'],   // serial part shorter than 6
+  'EXAMPLEDISKIDE04'                                               => ['EXAMPLEDISKIDE04'],                        // no underscore at all
+  'TOSHIBA_MG10_EX5_35000039ab8c0d1e2'                             => ['EX5_', 'TOSHIBA_MG10_EX5', '5000039ab8c0d1e2'],   // short serial part and a WWN suffix
+  'EXMODEL_EXSERIAL0009_3600508b1001c0123456789abcdef0123'         => ['EXSERIAL0009', '600508b1001c0123456789abcdef0123'],  // 32-digit WWN suffix
+  'Example_Model_'                                                 => ['Example_Model_'],                          // empty serial part
+  'EXMODEL_EXSERIAL0010_3EXNOTHEX01234567'                         => ['EXSERIAL0010', 'EXNOTHEX01234567'],        // 18 characters that Unraid's my_id() drops, not hex
+];
+$I = "$tmp/ids"; $ini = ''; $i = 0;
+foreach ($forms as $id => $gone) { $i++; $ini .= "[\"disk$i\"]\nname=\"disk$i\"\ndevice=\"sd" . chr(96 + $i) . "\"\nid=\"$id\"\n"; }
+$w("$I/disks.ini", $ini);
+$kid = synohw_anon_known(['disks_ini' => "$I/disks.ini", 'devs_ini' => "$I/none.ini", 'usbdev' => "$I/none", 'dmi' => "$I/none", 'dxsys' => "$I/none", 'run' => "$I/none",
+                          'hostname' => "$I/none", 'passwd' => "$I/none", 'bylabel' => "$I/none"]);
+$txt = ''; $must = [];
+foreach ($forms as $id => $gone) {
+  $bare = preg_replace('/-\d+:\d+$/', '', $id);
+  // the forms the id is printed in: as the ini has it, as the bay lines print it (synohw_unraid_id), as /dev/disk/by-id has it
+  $txt .= "ini id=\"$id\"\nbay DS 1: sdx " . synohw_unraid_id($id) . " | disk1 | 30 °C | off\nby-id ata-$bare-part1 nvme-$bare usb-$id lower " . strtolower($bare) . "\n";
+  foreach ($gone as $g) $must[] = $g;
+  if (preg_match('/_3([0-9a-f]{16}|[0-9a-f]{32})$/', $bare, $m)) $txt .= "by-id scsi-3{$m[1]} wwn-0x{$m[1]} bare {$m[1]}\n";
+}
+foreach ($must as $v) if (stripos($txt, $v) === false) ok("id forms: the text contains $v before anonymising", false);
+[$oid] = synohw_anonymise($txt, $kid);
+$left = array_values(array_filter($must, fn($v) => stripos($oid, $v) !== false));
+ok('disk ids of every form (WWN suffix, none, NVMe, USB bridge, short or missing serial part, 32-digit and non-hex suffix): no serial, WWN or unsplit id survives (' . count($must) . ' values)',
+   !$left, implode(', ', $left) . "\n" . $oid);
+ok('disk ids: the model part of an id that can be split is kept (ST4000VN008-2DR166, WDC_WD40EFRX-68N32N0, Samsung_SSD_980_PRO_1TB, JMicron_Generic)',
+   strpos($oid, 'ST4000VN008-2DR166_<serial-') !== false && strpos($oid, 'WDC_WD40EFRX-68N32N0_<serial-') !== false && strpos($oid, 'Samsung_SSD_980_PRO_1TB_<serial-') !== false
+   && strpos($oid, 'JMicron_Generic_<serial-') !== false, $oid);
+ok('disk ids: an id without a usable serial part is replaced whole (<id-N>), and a WWN suffix becomes <wwn-N>',
+   preg_match('/bay DS 1: sdx <id-\d+> \|/', $oid) === 1 && preg_match('/scsi-<wwn-\d+> /', $oid) === 1 && strpos($oid, 'MG10') === false, $oid);
+
+// the same through the endpoint: report.php with a fixture box whose five array disks carry five of the forms
+$fx = $argv[3] ?? '';
+$ov = is_file("$fx/ov-normal.json") ? json_decode((string)file_get_contents("$fx/ov-normal.json"), true) : null;
+if (!is_array($ov)) ok('report.php with fixture disk ids: fixture ov-normal.json given as the third argument', false, $fx);
+else {
+  $five = ['ST4000VN008-2DR166_EXSERIAL0B01_35000c500a1b2c3d4', 'WDC_WD40EFRX-68N32N0_WD-EXSERIAL0C02', 'WD_BLACK_SN850X_2000GB_EX0D3', 'EXAMPLEDISKIDE04', 'TOSHIBA_MG10_EX5_35000039ab8c0d1e2'];
+  $n5 = 0;
+  $ini5 = preg_replace_callback('/^id="[^"]*"$/m', function ($m) use ($five, &$n5) { return 'id="' . $five[$n5++ % 5] . '"'; }, (string)file_get_contents($ov['disks_ini']));
+  $w("$I/e2e-disks.ini", $ini5);
+  $ov['disks_ini'] = "$I/e2e-disks.ini";
+  $w("$I/ov.json", json_encode($ov));
+  $j = json_decode((string)shell_exec('php -r ' . escapeshellarg('$GLOBALS["synohw_path_override"]=json_decode(file_get_contents($argv[1]),true); $_SERVER["REQUEST_METHOD"]="POST"; $_POST=["action"=>"collect"]; require $argv[2];')
+                                      . ' ' . escapeshellarg("$I/ov.json") . ' ' . escapeshellarg($ep_report = "$plug/include/report.php") . ' 2>&1'), true);
+  $t5 = is_array($j) && ($j['ok'] ?? false) === true ? (string)$j['text'] : '';
+  $bay = preg_match_all('/^bay D[SX] \d+: sd[b-f] /m', $t5);
+  $gone5 = ['EXSERIAL0B01', '5000c500a1b2c3d4', 'EXSERIAL0C02', 'EX0D3', 'EXAMPLEDISKIDE04', 'EX5', 'MG10', '5000039ab8c0d1e2'];
+  $left5 = array_values(array_filter($gone5, fn($v) => stripos($t5, $v) !== false));
+  ok('report.php with the five id forms on the fixture box: the bay lines are there (' . $n5 . ' ids set, ' . $bay . ' bay lines) and no serial, WWN or unsplit id is readable',
+     $n5 === 5 && $bay === 5 && !$left5, implode(', ', $left5) . "\n" . implode("\n", preg_grep('/^bay /', explode("\n", $t5))) . ($t5 === '' ? var_export($j, true) : ''));
+}
 
 // ---- report.php: GET 405; unknown action 400 ----
 $ep = "$plug/include/report.php";

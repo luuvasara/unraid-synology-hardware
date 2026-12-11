@@ -249,7 +249,7 @@ P=$SRC/usr/local/emhttp/plugins/synology-hardware; FX=$SCRATCH/fx; mkdir -p "$FX
 for sc in normal stopped notty crashed hot measured graphs nodx dxalarm unknown dxstandby; do python3 -I "$T/mkfixture.py" "$FX/$sc" "$sc" >"$FX/ov-$sc.json" || bad "fixture $sc"; done
 php -d error_reporting=-1 "$T/status_test.php" "$P" "$FX" && ok "status page tests" || bad "status page tests"
 # 2026.10.26b: hardware report anonymiser (planted values), report endpoint, the collector on this machine
-mkdir -p "$SCRATCH/rep"; SYNOHW_UEFI1_FIXTURE=$T/fixtures/uefi1-ds2415p.bin php -d error_reporting=-1 "$T/report_test.php" "$P" "$SCRATCH/rep" && ok "report tests" || bad "report tests"
+mkdir -p "$SCRATCH/rep"; SYNOHW_UEFI1_FIXTURE=$T/fixtures/uefi1-ds2415p.bin php -d error_reporting=-1 "$T/report_test.php" "$P" "$SCRATCH/rep" "$FX" && ok "report tests" || bad "report tests"
 # the report says when its collector failed or timed out
 bash "$T/report-status-test.sh" && ok "report: collector exit status" || bad "report collector exit status"
 for f in "$P"/SynologyHW*.page "$P"/include/*.php; do php -l "$f" >/dev/null 2>&1 || bad "php -l $f"; done

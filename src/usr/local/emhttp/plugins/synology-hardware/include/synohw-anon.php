@@ -2,10 +2,10 @@
 require_once __DIR__ . '/synohw-hw.php';   // synohw_lines, synohw_read
 /* synohw-anon.php - anonymiser for the hardware report (synology-hardware 2026.10.26b). Written: 2026-10-26.
  * Replaces identifying values with stable placeholders: the same value gets the same placeholder everywhere in one report
- * (<serial-1>, <mac-1>, <wwn-1>, <uuid-1>, <partuuid-1>, <label-1>, <host-1>, <ip-1>, <ipv6-1>, <user-1>).
+ * (<serial-1>, <id-1>, <mac-1>, <wwn-1>, <uuid-1>, <partuuid-1>, <label-1>, <host-1>, <ip-1>, <ipv6-1>, <user-1>).
  * Two passes:
- *   1. known values read from this box (synohw_anon_known): disk serials from Unraid's disk ids (disks.ini, devs.ini: flash, DOM and
- *      every disk), USB serials (/sys/bus/usb/devices/<dev>/serial, root hubs excepted), DMI serials and UUID, any *serial* file of
+ *   1. known values read from this box (synohw_anon_known): disk serials and WWNs from Unraid's disk ids (disks.ini, devs.ini: flash,
+ *      DOM and every disk; synohw_anon_id), USB serials (/sys/bus/usb/devices/<dev>/serial, root hubs excepted), DMI serials and UUID, any *serial* file of
  *      the synology_dx driver (it exposes none today; the DX1215 "unique" 0x13 is a model code, not a serial), the DOM vender
  *      serial (the daemon's macs file), the hostname, the users of /etc/passwd with uid >= 1000, filesystem labels (by-label);
  *   2. patterns, for anything not known in advance: MAC addresses, WWNs (0x5 + 15 hex, naa./wwn- forms, smartctl "LU WWN"), UUIDs,
@@ -13,17 +13,38 @@ require_once __DIR__ . '/synohw-hw.php';   // synohw_lines, synohw_read
  *      ("Serial Number:", "SerialNumber:", "serial=", "SN=", "product_serial:" ...).
  * Tests: tests/report_test.php plants values of every kind and checks that none survives. */
 
+/* What one Unraid disk id (the "id" of disks.ini / devs.ini) gives the anonymiser: [[category, value], ...].
+ * The id is "<model>_<serial>". For a disk that reports a WWN Unraid appends "_3<wwn>"; my_id() (dynamix/include/Helpers.php)
+ * drops those last 18 characters for the Main page and synohw_unraid_id() does the same for this plugin's bay lines. USB ids end
+ * in "-0:0" (LUN).
+ * 2026.12.11c: the suffix is taken off first and is a known WWN; the serial is what follows the last underscore of the rest.
+ * Before, the suffix itself was taken for the serial, and the real serial stayed readable in the bay lines.
+ * An id with no serial part to tell from the model (no underscore, or fewer than 6 characters after the last one) is replaced
+ * whole (<id-N>): nothing of an id is passed through because it could not be split. */
+function synohw_anon_id(string $id): array {
+  $out = []; $heads = [];
+  $id = (string)preg_replace('/-\d+:\d+$/', '', trim($id));                                // USB ids end in "-0:0" (LUN)
+  if (preg_match('/^(.*)_3([0-9a-f]{16}|[0-9a-f]{32})$/i', $id, $m)) { $out[] = ['wwn', '3' . $m[2]]; $out[] = ['wwn', $m[2]]; $heads[] = $m[1]; }
+  $w = substr($id, -18);                                                                    // exactly what my_id() drops, hex or not
+  if (strlen($id) > 18 && substr($w, 0, 2) === '_3' && !preg_match('/.[_-]/', $w)) { $out[] = ['wwn', substr($w, 1)]; $heads[] = substr($id, 0, -18); }
+  if (!$heads) $heads[] = $id;
+  foreach (array_unique($heads) as $h) {
+    $i = strrpos($h, '_');
+    $serial = $i === false ? '' : substr($h, $i + 1);
+    if (strlen($serial) >= 6) $out[] = ['serial', $serial];
+    elseif ($h !== '') $out[] = ['id', $h];
+  }
+  return $out;
+}
+
 function synohw_anon_known(array $p): array {
-  $k = ['serial' => [], 'host' => [], 'user' => [], 'label' => [], 'uuid' => []];
+  $k = ['serial' => [], 'wwn' => [], 'id' => [], 'host' => [], 'user' => [], 'label' => [], 'uuid' => []];
   foreach ([$p['disks_ini'], $p['devs_ini']] as $f) {
     $ini = is_readable($f) ? @parse_ini_file($f, true, INI_SCANNER_RAW) : false;
     if (!is_array($ini)) continue;
     foreach ($ini as $d) {
       $id = is_array($d) ? (string)($d['id'] ?? '') : '';
-      if ($id === '') continue;
-      $id = preg_replace('/-\d+:\d+$/', '', $id);                 // USB ids end in "-0:0" (LUN)
-      $i = strrpos($id, '_');
-      if ($i !== false && strlen($id) - $i > 4) $k['serial'][] = substr($id, $i + 1);
+      foreach (synohw_anon_id($id) as [$cat, $v]) $k[$cat][] = $v;
     }
   }
   foreach (glob(($p['usbdev'] ?? '/sys/bus/usb/devices') . '/*/serial') ?: [] as $f) {
@@ -61,7 +82,8 @@ function synohw_anonymise(string $t, array $known): array {
   usort($all, fn($a, $b) => strlen($b[1]) <=> strlen($a[1]));
   foreach ($all as [$cat, $v]) {
     $q = preg_quote($v, '/');
-    $re = in_array($cat, ['host', 'user', 'label'], true) ? '/(?<![A-Za-z0-9_.-])' . $q . '(?![A-Za-z0-9_-])/' . ($cat === 'host' ? 'i' : '') : '/' . $q . '/i';
+    if ($cat === 'id') $re = '/(?<![A-Za-z0-9])' . $q . '(?![A-Za-z0-9])/i';   // a whole disk id: also inside by-id names (ata-<id>-part1)
+    else $re = in_array($cat, ['host', 'user', 'label'], true) ? '/(?<![A-Za-z0-9_.-])' . $q . '(?![A-Za-z0-9_-])/' . ($cat === 'host' ? 'i' : '') : '/' . $q . '/i';
     $t = preg_replace_callback($re, fn($m) => $ph($cat, $v), $t);
   }
   // 2. patterns
