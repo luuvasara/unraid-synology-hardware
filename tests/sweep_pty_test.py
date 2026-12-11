@@ -281,10 +281,26 @@ def sc_start_hot():
           r.returncode != 0 and st().get("state") == "aborted" and "CPU at 65 C >= 65 C before the first step" in st().get("reason", ""), r.stdout + str(st()))
     check("start hot: no plan duty was sent for the hot CPU (only the table's V70)", "V10" not in vs(n) and "V12" not in vs(n) and set(vs(n)) <= {"V70"}, str(vs(n)))
 
+def sc_added_disk():
+    m = start(LONG)
+    rc("sweep", "start", "30 25"); wait_for(lambda: "V30" in vs(m), 5); time.sleep(0.5); n = len(events)
+    def third(t):
+        set_disks(31, 28)
+        open(f"{tmp}/devs.ini", "a").write(f'["dev3"]\ndevice="sde"\nid="HGST-CCC333"\nspundown="0"\ntemp="{t}"\n')
+    third(30); time.sleep(2.5)
+    check("added disk: a cool disk that appears during the sweep does not end it and shows in the temperatures",
+          st().get("state") == "running" and "+HGST-CCC333=30" in st().get("temps", ""), str(st()))
+    third(47)
+    check("added disk: at 47 C it aborts the sweep, the reason names it and the limit",
+          wait_for(lambda: st().get("state") == "aborted", 6) and "HGST-CCC333 at 47 C >= 46 C" in st().get("reason", ""), str(st()))
+    time.sleep(0.8)
+    check("added disk: one table duty resent, plan step 2 never sent", len(vs(n)) == 1 and "V25" not in vs(m) and vs(n)[0] != "V30", str(vs(n)))
+
 SC = {"settle": sc_settle, "maxhold": sc_maxhold, "disk-abort": sc_disk_abort, "cpu-abort": sc_cpu_abort, "byte-abort": sc_byte_abort,
       "unreadable": sc_unreadable, "start-unreadable": sc_start_unreadable, "reassert": sc_reassert, "badplan": sc_badplan,
       "running": sc_running, "restart": sc_restart,
-      "start-hot": sc_start_hot}
+      "start-hot": sc_start_hot,
+      "added-disk": sc_added_disk}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)

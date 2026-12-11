@@ -363,7 +363,7 @@ sweep_bytes() {
 # fixed by the first reading; a column that later disappears or reads '*'/'?' (standby, no reading) is unreadable.
 sweep_read() {
   local key r dev id src list v row bad=0 why=
-  local -A cv=() dv=()
+  local -A cv=() dv=() col=()
   sw_hotv=; sw_hotkey=
   if sw_cpu=$(synohw_cpu_temp); then :; else sw_cpu='?'; bad=1; why+=" cpu"; fi
   while read -r key r; do [ -n "$key" ] && cv[$key]=$r; done < <(synohw_cpu_cores)
@@ -391,7 +391,14 @@ sweep_read() {
     if [[ $v =~ ^-?[0-9]+$ ]]; then
       { [ -z "$sw_hotv" ] || [ "$v" -gt "$sw_hotv" ]; } && { sw_hotv=$v; sw_hotkey=$key; }
     else bad=1; why+=" disk:$key($v)"; v='?'; fi
-    row+=,$v; sw_temps+=" $key=$v"
+    row+=,$v; sw_temps+=" $key=$v"; col[$key]=1
+  done
+  # 2026.12.11c: a disk that appeared after the first reading has no column, but it is held to the same limit
+  for key in "${!dv[@]}"; do
+    [ -z "${col[$key]:-}" ] || continue
+    v=${dv[$key]}; [[ $v =~ ^-?[0-9]+$ ]] || continue
+    sw_temps+=" +$key=$v"
+    { [ -z "$sw_hotv" ] || [ "$v" -gt "$sw_hotv" ]; } && { sw_hotv=$v; sw_hotkey=$key; }
   done
   sw_row=$row; sw_bad=${why# }
   return $bad
