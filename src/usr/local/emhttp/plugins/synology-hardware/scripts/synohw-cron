@@ -12,6 +12,7 @@ CRON=${SYNOHW_CRON_FILE:-/boot/config/plugins/synology-hardware/synology-hardwar
 LINK=${SYNOHW_PLUGIN_LINK:-/var/log/plugins/synology-hardware.plg}
 UPDATE_CRON=${SYNOHW_UPDATE_CRON:-/usr/local/sbin/update_cron}
 WAIT=${SYNOHW_CRON_WAIT:-180}
+RETRY=${SYNOHW_CRON_RETRY:-10}      # seconds between tries when update_cron fails
 RC=${SYNOHW_RC_PATH:-/etc/rc.d/rc.synology-hardware}
 TEXT="# synology-hardware watchdog: restart the MCU daemon if it died (a deliberate stop is left alone)
 */5 * * * * $RC watchdog >/dev/null 2>&1"
@@ -26,7 +27,16 @@ case "$1" in
     setsid -f "$0" wait </dev/null >/dev/null 2>&1 ;;
   wait)
     for _ in $(seq 1 "$WAIT"); do
-      if [ -e "$LINK" ]; then "$UPDATE_CRON" && synohw_log "cron: update_cron done, watchdog active"; exit 0; fi
+      if [ -e "$LINK" ]; then
+        # 2026.12.11c: a failing update_cron is logged and tried again (5 tries), and the waiter then ends with 1
+        for try in 1 2 3 4 5; do
+          "$UPDATE_CRON"; r=$?
+          [ $r = 0 ] && { synohw_log "cron: update_cron done, watchdog active"; exit 0; }
+          synohw_log "cron: update_cron failed (exit $r), try $try of 5"
+          [ $try = 5 ] || sleep "$RETRY"
+        done
+        synohw_log "cron: update_cron kept failing, the watchdog is inactive until the next update_cron"; exit 1
+      fi
       sleep 1
     done
     synohw_log "cron: plugin not registered after ${WAIT}s, update_cron not run (watchdog inactive until the next update_cron)" ;;

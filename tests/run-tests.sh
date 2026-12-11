@@ -181,6 +181,7 @@ ino=$(stat -c %i "$D/flash/synology-hardware.cron"); : >"$D/calls"; : >"$D/syslo
 CR_LINK=$D/absent cr install && [ "$(stat -c %i "$D/flash/synology-hardware.cron")" = "$ino" ] && [ ! -s "$D/calls" ] && grep -q "not registered" "$D/syslog" \
   && ok "cron: unchanged file not rewritten; no update_cron (logged) while the plugin is not registered" || bad cron-idem
 cr remove && [ ! -e "$D/flash/synology-hardware.cron" ] && ok "cron remove deletes the file" || bad cron-remove
+bash "$T/cron-wait-test.sh" "$S" && ok "cron: a failing update_cron is logged, tried again and reported" || bad "cron-wait-test.sh"
 
 # --- post-install never fails (no ttyS1 here), logs through logger ---
 D=$SCRATCH/pi; mk_net "$D"; mkdir -p "$D/cfg"
