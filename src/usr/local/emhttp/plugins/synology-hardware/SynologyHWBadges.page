@@ -5,9 +5,11 @@ Link="nav-user"
 /* 2026.10.26b: bay badges on Unraid's Main page. A Menu="Buttons" page with Link= is evaluated on every webGui page and renders no
  * button, only <div class="nav-user"> (DefaultPageLayout.php:147-157, Navigation/Main.php:46-71); Unraid's own Community Applications
  * helper (dynamix.plugin.manager/PluginHelpers.page) uses the same hook. Here it prints the badge script on the Main page only, and
- * only while MAIN_BADGES is not "no" in synology-hardware.cfg. Nothing is written anywhere. */
-$synohw_b = @parse_ini_file('/boot/config/plugins/synology-hardware/synology-hardware.cfg') ?: [];
-if (($task ?? '') === 'Main' && ($synohw_b['MAIN_BADGES'] ?? 'yes') !== 'no'):
+ * only while MAIN_BADGES is not "no" in synology-hardware.cfg. Nothing is written anywhere.
+ * 2026.12.11c: the value is read as written (INI_SCANNER_RAW): the default mode turns a bare no into an empty string, so a line
+ * typed by hand without quotes left the badges on. */
+$synohw_b = @parse_ini_file('/boot/config/plugins/synology-hardware/synology-hardware.cfg', false, INI_SCANNER_RAW) ?: [];
+if (($task ?? '') === 'Main' && trim((string)($synohw_b['MAIN_BADGES'] ?? 'yes'), " \t\r\"'") !== 'no'):
   $synohw_v = @filemtime("$docroot/plugins/synology-hardware/js/synohw-badges.js") ?: 0;
 ?>
 <style>

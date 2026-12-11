@@ -545,4 +545,16 @@ ok('history after a clock step back: a "samples after" time ahead of the clock i
    count($seA['t']) >= 3 && $seB['t'] === $seA['t'] && $seB['since'] === 0 && $seC['t'] === [$t0 - 600, $t0 - 300] && $seC['since'] === $t0 - 700, json_encode([$seA['t'], $seB['t'], $seB['since'], $seC['t']]));
 
 ok('no PHP notice or warning in the status library', !$warnings, implode('; ', array_slice($warnings, 0, 5)));
+// 2026.12.11c: the Main page badges setting as the hook page reads it (after the check above: the page reads a missing file with @)
+$bdg = function (?string $cfg) use ($plug, $root) {
+  $src = explode("\n---\n", file_get_contents("$plug/SynologyHWBadges.page"), 2)[1]; $f = "$root/badges.cfg"; $n = 0;
+  if ($cfg === null) @unlink($f); else file_put_contents($f, $cfg);
+  $src = str_replace('/boot/config/plugins/synology-hardware/synology-hardware.cfg', $f, $src, $n);
+  if ($n !== 1) return 'settings path not found once';
+  $task = 'Main'; $docroot = dirname($plug, 2); ob_start(); eval('?>' . $src);
+  return strpos(ob_get_clean(), 'synohw-badges.js') !== false ? 'on' : 'off';
+};
+$bs = array_map($bdg, ["MAIN_BADGES=no\n", "MAIN_BADGES=\"no\"\n", "MAIN_BADGES='no'\n", "FAN_MODE=\"LOW\"\r\nMAIN_BADGES=no\r\n", "MAIN_BADGES=\"yes\"\n", "MAIN_BADGES=yes\n", "FAN_MODE=\"LOW\"\n", null]);
+ok('badges setting: MAIN_BADGES=no turns the Main page badges off with and without quotes (also in a file with CR LF line ends); yes, a file without the line and no file leave them on',
+   $bs === ['off', 'off', 'off', 'off', 'on', 'on', 'on', 'on'], json_encode($bs));
 exit($fails ? 1 : 0);
