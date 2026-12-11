@@ -181,6 +181,58 @@ def sc_alarm():
     check("alarm: history records @dxal=1 and @dxal=2 with @dxwhy=alarm", "@dxal=1" in hl and "@dxal=2" in hl and "@dxwhy=alarm" in hl)
     set_unit(fan1_fail=0)
 
+def sc_alarmnotify():
+    # 2026.12.11c: the alarm notification comes after the fan write, is worded by the write's result and cannot hold the loop.
+    # Unraid's notify sends the mail and runs every agent before it returns: the stub takes 8 s (keepalive: every 2 s).
+    import shutil
+    slow = f"{tmp}/bin/notify-slow"; rec = LOG + ".notify-slow"; pidf = LOG + ".notify-pid"
+    open(slow, "w").write('#!/bin/bash\necho $$ >"$SYNOHW_TEST_SYSLOG.notify-pid"\n'
+                          'echo "start level=$(cat "$NOTIFY_UNIT/fan_level") tty=$(ls -l /proc/$$/fd | grep -c -- "$SYNOHW_TTY"); args=$*" >>"$SYNOHW_TEST_SYSLOG.notify-slow"\n'
+                          'sleep "$NOTIFY_SLEEP"\necho end >>"$SYNOHW_TEST_SYSLOG.notify-slow"\n')
+    os.chmod(slow, 0o755)
+    def recs(): return open(rec).read().splitlines() if os.path.exists(rec) else []
+    def starts(): return [l for l in recs() if l.startswith("start")]
+    def log(since=0): return open(LOG).read()[since:]
+    def fresh():
+        for p in (rec, pidf):
+            try: os.remove(p)
+            except FileNotFoundError: pass
+    fresh(); e = dict(ENV, SYNOHW_NOTIFY=slow, NOTIFY_SLEEP="8", NOTIFY_UNIT=UNIT)
+    start(dx=30, e=e)
+    m = len(writes); n = len(events); set_unit(fan1_fail=1, fan_fail=1)
+    check("alarm notify: full is written within 4 s of the alarm (not after the notification has returned)", wait_for(lambda: wv(m) == ["full"], 4), str(wv(m)))
+    wait_for(lambda: starts(), 12); t1 = time.monotonic(); r = (starts() + [""])[0]
+    check("alarm notify: the notification starts after the write (it sees fan_level full) and says the fans were set to full",
+          "level=full " in r and "DX1215 fans set to full" in r, r)
+    check("alarm notify: it runs without the daemon's serial port descriptor", "tty=0;" in r, r)
+    L0 = len(log()); set_unit(fan1_fail=0, fan_fail=0); c1 = wait_for(lambda: "alarm cleared" in log(L0), 4)
+    set_unit(fan1_fail=1, fan_fail=1); c2 = wait_for(lambda: "DX1215 FAN ALARM" in log(L0), 4); time.sleep(0.6)
+    check("alarm notify: a second alarm while the first notification is still being sent is logged, no second one is started",
+          c1 and c2 and len(starts()) == 1 and "end" not in recs() and "still being sent" in log(L0), str((c1, c2, recs(), log(L0)[-300:])))
+    time.sleep(max(0, t1 + 6 - time.monotonic()))
+    ka = [t for (t, k) in events[n:] if k == "u" and t1 <= t <= t1 + 6]
+    check("alarm notify: the keepalive goes on while the notification is being sent (at least 2 'u' in 6 s)", len(ka) >= 2, f"{len(ka)} keepalives; {recs()}")
+    check("alarm notify: the slow notification is left to finish", wait_for(lambda: "end" in recs(), 12), str(recs()))
+    # a notification that hangs is ended after the limit (2 s here), so they cannot pile up
+    rc("stop"); time.sleep(0.3); fresh()
+    start(dx=30, e=dict(e, NOTIFY_SLEEP="60", SYNOHW_NOTIFY_MAX="2"))
+    L0 = len(log()); set_unit(fan1_fail=1, fan_fail=1)
+    wait_for(lambda: starts() and os.path.exists(pidf), 6)
+    pid = open(pidf).read().strip() if os.path.exists(pidf) else "0"
+    gone = wait_for(lambda: not os.path.exists(f"/proc/{pid}"), 10)
+    check("alarm notify: a hanging notification is ended after the limit (process gone, syslog says so)",
+          pid != "0" and gone and "end" not in recs() and wait_for(lambda: "notify failed" in log(L0), 3), str((pid, gone, recs(), log(L0)[-300:])))
+    # the fan write fails (a copy of the scripts whose writer fails): the text must not say the fans were set
+    rc("stop"); time.sleep(0.3); fresh()
+    d = f"{tmp}/failset"; shutil.rmtree(d, ignore_errors=True); shutil.copytree(SCRIPTS, d)
+    open(f"{d}/synohw-lib.sh", "a").write('\nsynohw_dx_set() { synohw_log "DX1215: writing \'$1\' to fan_level failed: test"; return 1; }\n')
+    start(dx=30, e=dict(e, SYNOHW_DIR=d, NOTIFY_SLEEP="0"))
+    set_unit(fan1_fail=1, fan_fail=1)
+    wait_for(lambda: starts(), 6); r = (starts() + [""])[0]
+    check("alarm notify: when the write fails the text says so and names the level the fans are at, never 'set to full'",
+          r != "" and "set to full" not in r and "FAILED" in r and "at low" in r and st().get("dx_write_fail", "0") != "0", str((r, st().get("dx_write_fail"))))
+    rc("stop", e=dict(e, SYNOHW_DIR=d)); time.sleep(0.3)
+
 def sc_unreadable():
     n = start(dx="?")
     check("unreadable: DX disk spun up without a reading -> middle written, why noread", wait_for(lambda: wv(n) == ["middle"] and st().get("dx_why") == "noread"), str((wv(n), st().get("dx_why"))))
@@ -309,7 +361,7 @@ def sc_leds():
           rd(H) == "0" and rd(F) == "0" and (rd(f"{RUN}/leds") or "").startswith("#at ") and "#health no" in rd(f"{RUN}/leds"), str((rd(H), rd(f"{RUN}/leds"))))
     rc("stop"); time.sleep(0.3)
 
-SC = {"auto": sc_auto, "dsmode": sc_dsmode, "alarm": sc_alarm, "unreadable": sc_unreadable, "manual": sc_manual, "nostop": sc_nostop,
+SC = {"auto": sc_auto, "dsmode": sc_dsmode, "alarm": sc_alarm, "alarmnotify": sc_alarmnotify, "unreadable": sc_unreadable, "manual": sc_manual, "nostop": sc_nostop,
       "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue

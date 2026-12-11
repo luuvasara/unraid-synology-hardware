@@ -594,6 +594,8 @@ dx_mut() {  # dx_mut <name> <scenario> <file: daemon|lib> <sed expr> [<sed expr 
     || { mdx_ok=$((mdx_ok + 1)); echo "  caught $n: $(grep -c '^FAIL' <<<"$out") failing check(s)"; }
 }
 dx_mut no-alarm-full     alarm      daemon 's/^  if \[ \$al = 1 \]; then want=full; why=alarm; fi$/  :/'
+dx_mut notify-in-the-loop alarmnotify daemon 's/^    rm -f "\$SYNOHW_RUN\/dx-notify.out" ) <\/dev\/null >\/dev\/null 2>&1 &$/    rm -f "$SYNOHW_RUN\/dx-notify.out" ) <\/dev\/null >\/dev\/null 2>\&1/'
+dx_mut notify-says-set-anyway alarmnotify daemon 's/^      failed) dx_notify .*$/      failed) dx_notify "fan1_fail=$dx_al1 fan2_fail=$dx_al2: DX1215 fans set to full" ;;/'
 dx_mut stop-allowed      nostop     lib    's/^    full|middle|low) ;;$/    full|middle|low|stop) ;;/' 's/DX_LEVEL) \[\[ \$v =~ ^(full|middle|low)\$ \]\] ;;/DX_LEVEL) [[ $v =~ ^(full|middle|low|stop)$ ]] ;;/'
 dx_mut dx-uses-all-disks auto       lib    's/^    \[ "\$(synohw_disk_box "\$dev")" = dx \] || continue$/    :/'
 dx_mut redundant-writes  auto       daemon 's/if \[ "\$want" != "\$lvl" \] || \[ \$((EPOCHSECONDS - dx_wrote_at))/if true || [ $((EPOCHSECONDS - dx_wrote_at))/'

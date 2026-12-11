@@ -229,8 +229,27 @@ dx_snapshot() {   # read every single-value unit file into DXV and write the pag
   done
   { echo "at=$EPOCHSECONDS"; for k in "${!DXV[@]}"; do printf '%s=%s\n' "$k" "${DXV[$k]}"; done; } >"$DX_SNAP.tmp" && mv -f "$DX_SNAP.tmp" "$DX_SNAP"
 }
+# Unraid notification for a DX1215 fan alarm (2026.12.11c). Unraid's notify sends the e-mail and runs every agent before it
+# returns, so it is never run in the main loop: it runs detached, without the serial port, and is ended after DX_NOTIFY_MAX s
+# (a hanging agent leaves nothing behind). One at a time: while one is still being sent, the next is logged and not started.
+# dx_tick calls it after the fan write, with a text that says what the write did.
+DX_NOTIFY_MAX=${SYNOHW_NOTIFY_MAX:-60}
+dx_notify_pid=; dx_notify_at=0
+dx_notify() {   # $1 = description
+  local d=$1 r
+  [ -x "$SYNOHW_NOTIFY" ] || return 0
+  if [ -n "$dx_notify_pid" ] && kill -0 "$dx_notify_pid" 2>/dev/null && [ $((EPOCHSECONDS - dx_notify_at)) -le $((DX_NOTIFY_MAX + 10)) ]; then
+    synohw_log "notify: the previous DX1215 alarm notification is still being sent; not sent: $d"
+    return 0
+  fi
+  ( eval "exec ${SYNOHW_FD}>&-"
+    timeout -k 5 "$DX_NOTIFY_MAX" "$SYNOHW_NOTIFY" -e synology-hardware -s "DX1215 fan alarm" -d "$d" -i alert >"$SYNOHW_RUN/dx-notify.out" 2>&1; r=$?
+    [ $r = 0 ] || synohw_log "notify failed (exit $r; 124 or 137 = ended after $DX_NOTIFY_MAX s): $(head -c 300 "$SYNOHW_RUN/dx-notify.out" | tr '\n' ' ')"
+    rm -f "$SYNOHW_RUN/dx-notify.out" ) </dev/null >/dev/null 2>&1 &
+  dx_notify_pid=$!; dx_notify_at=$EPOCHSECONDS
+}
 dx_tick() {
-  local out want why lvl al=0 d
+  local out want why lvl al=0 d newal=0 wrote=
   dx_at=$EPOCHSECONDS; dx_step=; dx_input=
   if out=$(synohw_dx_temp); then read -r dx_t dx_unread dx_n dx_hot <<<"$out"; else dx_t=-; dx_unread=0; dx_n=0; dx_hot=-; fi
   [ "$dx_t" = - ] && dx_t=
@@ -270,21 +289,24 @@ dx_tick() {
   if [[ $dx_t =~ ^[0-9]+$ ]] && [ "$dx_t" -ge "$DX_SHUTDOWN" ]; then want=full; why=shutdown; fi
   if [ $al = 1 ]; then want=full; why=alarm; fi
   if [ $al = 1 ] && [ "$dx_alarm" = 0 ]; then
-    synohw_log "DX1215 FAN ALARM: fan1_fail=$dx_al1 fan2_fail=$dx_al2 -> fans to full"
-    if [ -x "$SYNOHW_NOTIFY" ]; then
-      out=$("$SYNOHW_NOTIFY" -e synology-hardware -s "DX1215 fan alarm" -d "fan1_fail=$dx_al1 fan2_fail=$dx_al2: DX1215 fans set to full" -i alert 2>&1) \
-        || synohw_log "notify failed: $out"
-    fi
+    newal=1; synohw_log "DX1215 FAN ALARM: fan1_fail=$dx_al1 fan2_fail=$dx_al2 -> fans to full"
   elif [ $al = 0 ] && [ "$dx_alarm" = 1 ]; then synohw_log "DX1215 fan alarm cleared"; fi
   dx_alarm=$al; dx_want=$want; dx_why=$why
   dx_say "controlled: mode $DX_MODE"
   if [ "$want" != "$lvl" ] || [ $((EPOCHSECONDS - dx_wrote_at)) -ge "$FAN_REASSERT" ]; then
     if synohw_dx_set "$want"; then
       [ "$want" != "$lvl" ] && synohw_log "DX1215 fan $lvl -> $want ($why; mode $DX_MODE, hottest DX disk ${dx_t:-none})"
-      dx_writes=$((dx_writes + 1)); dx_err=
+      dx_writes=$((dx_writes + 1)); dx_err=; wrote=ok
       dx_snapshot; dx_level=${DXV[fan_level]}; dx_code=${DXV[fan_code]}
-    else dx_wfail=$((dx_wfail + 1)); dx_err="writing $want failed at $(date '+%T') (see syslog)"; fi
+    else dx_wfail=$((dx_wfail + 1)); dx_err="writing $want failed at $(date '+%T') (see syslog)"; wrote=failed; fi
     dx_wrote_at=$EPOCHSECONDS
+  fi
+  if [ $newal = 1 ]; then   # after the write, and by its result (2026.12.11c; before: sent first, in the loop, always "set to full")
+    case $wrote in
+      ok)     dx_notify "fan1_fail=$dx_al1 fan2_fail=$dx_al2: DX1215 fans set to full" ;;
+      failed) dx_notify "fan1_fail=$dx_al1 fan2_fail=$dx_al2: setting the DX1215 fans to full FAILED, they are at $lvl (see the syslog)" ;;
+      *)      dx_notify "fan1_fail=$dx_al1 fan2_fail=$dx_al2: DX1215 fans are at full" ;;
+    esac
   fi
   return 0
 }
