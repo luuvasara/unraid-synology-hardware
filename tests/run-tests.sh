@@ -566,61 +566,69 @@ python3 -I "$T/mcu_pty_test.py" && ok "pty harness" || bad "pty harness"
 # --- fan sweep (2026.10.25d): pty fake MCU, small timings (tests/sweep_pty_test.py) ---
 find "$T" -name __pycache__ -prune -exec rm -rf {} +          # stale bytecode must not stand in for the code under test
 python3 -I "$T/sweep_pty_test.py" && ok "sweep pty harness" || bad "sweep pty harness"
-# mutation check: each broken copy must make the matching scenario FAIL (rc != 0)
+# mutation check: each broken copy must make the check it is aimed at FAIL. A scenario that fails somewhere else (another
+# check, an exception in the scenario, a harness that did not start) is a failure of this suite, not a catch.
+mut_caught() {  # mut_caught <kind> <name> <scenario> <aimed check: the start of its name> <harness status> <harness output>: 0 = caught
+  local kind=$1 n=$2 sc=$3 want=$4 r=$5 out=$6
+  if [ "$r" = 0 ]; then bad "$kind mutation $n survived (scenario $sc still passes)"; return 1; fi
+  if awk -v w="FAIL $want" 'index($0, w) == 1 { f = 1 } END { exit !f }' <<<"$out"; then echo "  caught $n: FAIL $want"; return 0; fi
+  bad "$kind mutation $n: scenario $sc fails, but not at the check the copy is aimed at ($want). Failing: $(grep '^FAIL' <<<"$out" | cut -c1-110 | tr '\n' ';')"
+  return 1
+}
 MS=$SCRATCH/mut-sweep; rm -rf "$MS"; mkdir -p "$MS"; msw_ok=0; msw_n=0
-sweep_mut() {  # sweep_mut <name> <scenario> <file: daemon|lib|rc> <sed expr>
-  local n=$1 sc=$2 f=$3 e=$4 d=$MS/$1 src out
+sweep_mut() {  # sweep_mut <name> <scenario> <aimed check> <file: daemon|lib|rc> <sed expr>
+  local n=$1 sc=$2 w=$3 f=$4 e=$5 d=$MS/$1 src out r
   mkdir -p "$d"; cp "$S"/synohw-* "$d"/; cp "$SRC/etc/rc.d/rc.synology-hardware" "$d/rc"
   case $f in daemon) src=$d/synohw-daemon ;; lib) src=$d/synohw-lib.sh ;; rc) src=$d/rc ;; esac
   cp "$src" "$src.orig"; sed -i "$e" "$src"; msw_n=$((msw_n + 1))
   cmp -s "$src" "$src.orig" && { bad "sweep mutation $n did not change $f"; return; }
   rm -f "$src.orig"; chmod +x "$d"/synohw-* "$d/rc"
-  out=$(python3 -I "$T/sweep_pty_test.py" --scripts "$d" --rc "$d/rc" --only "$sc" 2>&1) && bad "sweep mutation $n survived (scenario $sc still passes)" \
-    || { msw_ok=$((msw_ok + 1)); echo "  caught $n: $(grep -c '^FAIL' <<<"$out") failing check(s)"; }
+  out=$(python3 -I "$T/sweep_pty_test.py" --scripts "$d" --rc "$d/rc" --only "$sc" 2>&1); r=$?
+  if mut_caught sweep "$n" "$sc" "$w" "$r" "$out"; then msw_ok=$((msw_ok + 1)); fi
 }
-sweep_mut no-unknown-byte-abort byte-abort daemon 's/\[ -n "\$sw_badbyte" \]/[ -n "" ]/g'
-sweep_mut no-disk-limit        disk-abort daemon 's/^if \[ -n "\$sw_hotv" \] \&\& \[ "\$sw_hotv" -ge "\$SWEEP_DISK_ABORT" \]; then/if false; then/;s/^  if \[ -n "\$sw_hotv" \] \&\& \[ "\$sw_hotv" -ge "\$SWEEP_DISK_ABORT" \]; then/  if false; then/'
-sweep_mut no-unreadable-abort  unreadable daemon 's/if \[ \$rd = 1 \]; then/if false; then/'
-sweep_mut no-early-advance     settle     daemon 's/= yes \]; then why=settled/= never ]; then why=settled/'
-sweep_mut plan-below-10-ok     badplan    rc     's/\^\[1-9\]\[0-9\]\$/^[0-9]+$/'
-sweep_mut no-limit-before-step-1 start-hot daemon 's/^  if \[ "\$sw_cpu" -ge "\$SWEEP_CPU_ABORT" \]; then sweep_finish aborted "CPU at \$sw_cpu C >= \$SWEEP_CPU_ABORT C before the first step"; return 0; fi$/  :/;s/^    sweep_finish aborted "disk \$sw_hotkey at \$sw_hotv C >= \$SWEEP_DISK_ABORT C before the first step"; return 0; fi$/    :; fi/'
-sweep_mut added-disk-unchecked  added-disk daemon 's/^    { \[ -z "\$sw_hotv" \] || \[ "\$v" -gt "\$sw_hotv" \]; } \&\& { sw_hotv=\$v; sw_hotkey=\$key; }$/    :/'
-sweep_mut queued-plan-survives-stop stop-queued daemon 's/^    \[ -e "\$SW_REQ" \] \&\& { rm -f "\$SW_REQ"; synohw_log "SWEEP: the queued plan was cancelled.*$/    :/'
-sweep_mut stop-ignores-queued-plan stop-queued rc 's/ || \[ -e "\$RUN\/sweep.request" \] || { echo "synology-hardware: no sweep running"/ || { echo "synology-hardware: no sweep running"/'
-sweep_mut bytes-read-again        bytes      daemon '/^sweep_bytes() {$/,/^}$/s/^  done$/  done; sweep_bytes_close/'
-sweep_mut bytes-kept-after-sweep  bytes      daemon 's/^  rm -f "\$SW_ACTIVE" "\$SW_BYTES" "\$SW_BYTES.rd"; sweep_bytes_close$/  rm -f "$SW_ACTIVE"; sweep_bytes_close/'
-sweep_mut restart-does-not-start restart    rc     's/^  restart)  stop_daemon; sleep 1; start_daemon ;;$/  restart)  stop_daemon ;;/'
-[ $msw_ok = $msw_n ] && ok "sweep mutation check: $msw_ok/$msw_n broken copies (unknown-byte abort, disk limit, unreadable abort, early advance, plan floor, limits before the first step, disk added during the sweep, stop of a queued plan, in the daemon and in the command, byte buffer read twice, byte buffer left behind, a restart that only stops) fail their scenario" || bad "sweep mutations: only $msw_ok/$msw_n caught"
+sweep_mut no-unknown-byte-abort byte-abort "byte abort: an unknown byte (0x58) aborts" daemon 's/\[ -n "\$sw_badbyte" \]/[ -n "" ]/g'
+sweep_mut no-disk-limit        disk-abort "disk abort: disk at 46 C aborts the sweep" daemon 's/^if \[ -n "\$sw_hotv" \] \&\& \[ "\$sw_hotv" -ge "\$SWEEP_DISK_ABORT" \]; then/if false; then/;s/^  if \[ -n "\$sw_hotv" \] \&\& \[ "\$sw_hotv" -ge "\$SWEEP_DISK_ABORT" \]; then/  if false; then/'
+sweep_mut no-unreadable-abort  unreadable "unreadable: CPU temperature gone -> abort" daemon 's/if \[ \$rd = 1 \]; then/if false; then/'
+sweep_mut no-early-advance     settle "settle: steps advanced on settle"     daemon 's/= yes \]; then why=settled/= never ]; then why=settled/'
+sweep_mut plan-below-10-ok     badplan "bad plans: no request, no sweep state, nothing sent"    rc     's/\^\[1-9\]\[0-9\]\$/^[0-9]+$/'
+sweep_mut no-limit-before-step-1 start-hot "start hot: a disk already at 46 C -> aborted before the first step" daemon 's/^  if \[ "\$sw_cpu" -ge "\$SWEEP_CPU_ABORT" \]; then sweep_finish aborted "CPU at \$sw_cpu C >= \$SWEEP_CPU_ABORT C before the first step"; return 0; fi$/  :/;s/^    sweep_finish aborted "disk \$sw_hotkey at \$sw_hotv C >= \$SWEEP_DISK_ABORT C before the first step"; return 0; fi$/    :; fi/'
+sweep_mut added-disk-unchecked  added-disk "added disk: at 47 C it aborts the sweep" daemon 's/^    { \[ -z "\$sw_hotv" \] || \[ "\$v" -gt "\$sw_hotv" \]; } \&\& { sw_hotv=\$v; sw_hotkey=\$key; }$/    :/'
+sweep_mut queued-plan-survives-stop stop-queued "stop queued: the queued plan never starts" daemon 's/^    \[ -e "\$SW_REQ" \] \&\& { rm -f "\$SW_REQ"; synohw_log "SWEEP: the queued plan was cancelled.*$/    :/'
+sweep_mut stop-ignores-queued-plan stop-queued "stop queued: the plan was waiting when 'sweep stop' ran" rc 's/ || \[ -e "\$RUN\/sweep.request" \] || { echo "synology-hardware: no sweep running"/ || { echo "synology-hardware: no sweep running"/'
+sweep_mut bytes-read-again        bytes "bytes: every MCU byte sent during the sweep is counted"      daemon '/^sweep_bytes() {$/,/^}$/s/^  done$/  done; sweep_bytes_close/'
+sweep_mut bytes-kept-after-sweep  bytes "bytes: the buffer is gone when the sweep ends"      daemon 's/^  rm -f "\$SW_ACTIVE" "\$SW_BYTES" "\$SW_BYTES.rd"; sweep_bytes_close$/  rm -f "$SW_ACTIVE"; sweep_bytes_close/'
+sweep_mut restart-does-not-start restart "restart: the command succeeds, the daemon runs again"    rc     's/^  restart)  stop_daemon; sleep 1; start_daemon ;;$/  restart)  stop_daemon ;;/'
+[ $msw_ok = $msw_n ] && ok "sweep mutation check: $msw_ok/$msw_n broken copies (unknown-byte abort, disk limit, unreadable abort, early advance, plan floor, limits before the first step, disk added during the sweep, stop of a queued plan, in the daemon and in the command, byte buffer read twice, byte buffer left behind, a restart that only stops) fail the check each is aimed at" || bad "sweep mutations: only $msw_ok/$msw_n caught"
 
 # --- DX1215 fan policy + DS fan modes (2026.10.25h): fake /sys/kernel/synology_dx + pty MCU (tests/dx_pty_test.py) ---
 find "$T" -name __pycache__ -prune -exec rm -rf {} +
 python3 -I "$T/dx_pty_test.py" && ok "DX pty harness" || bad "DX pty harness"
 MD=$SCRATCH/mut-dx; rm -rf "$MD"; mkdir -p "$MD"; mdx_ok=0; mdx_n=0
-dx_mut() {  # dx_mut <name> <scenario> <file: daemon|lib> <sed expr> [<sed expr 2>]
-  local n=$1 sc=$2 f=$3 d=$MD/$1 src out
+dx_mut() {  # dx_mut <name> <scenario> <aimed check> <file: daemon|lib> <sed expr> [<sed expr 2>]
+  local n=$1 sc=$2 w=$3 f=$4 d=$MD/$1 src out r
   mkdir -p "$d"; cp "$S"/synohw-* "$d"/; cp "$SRC/etc/rc.d/rc.synology-hardware" "$d/rc"
   case $f in daemon) src=$d/synohw-daemon ;; lib) src=$d/synohw-lib.sh ;; esac
-  cp "$src" "$src.orig"; sed -i "$4" "$src"; [ -n "${5:-}" ] && sed -i "$5" "$src"; mdx_n=$((mdx_n + 1))
+  cp "$src" "$src.orig"; sed -i "$5" "$src"; [ -n "${6:-}" ] && sed -i "$6" "$src"; mdx_n=$((mdx_n + 1))
   cmp -s "$src" "$src.orig" && { bad "DX mutation $n did not change $f"; return; }
   rm -f "$src.orig"; chmod +x "$d"/synohw-* "$d/rc"
-  out=$(python3 -I "$T/dx_pty_test.py" --scripts "$d" --rc "$d/rc" --only "$sc" 2>&1) && bad "DX mutation $n survived (scenario $sc still passes)" \
-    || { mdx_ok=$((mdx_ok + 1)); echo "  caught $n: $(grep -c '^FAIL' <<<"$out") failing check(s)"; }
+  out=$(python3 -I "$T/dx_pty_test.py" --scripts "$d" --rc "$d/rc" --only "$sc" 2>&1); r=$?
+  if mut_caught DX "$n" "$sc" "$w" "$r" "$out"; then mdx_ok=$((mdx_ok + 1)); fi
 }
-dx_mut no-alarm-full     alarm      daemon 's/^  if \[ \$al = 1 \]; then want=full; why=alarm; fi$/  :/'
-dx_mut notify-in-the-loop alarmnotify daemon 's/^    rm -f "\$SYNOHW_RUN\/dx-notify.out" ) <\/dev\/null >\/dev\/null 2>&1 &$/    rm -f "$SYNOHW_RUN\/dx-notify.out" ) <\/dev\/null >\/dev\/null 2>\&1/'
-dx_mut notify-says-set-anyway alarmnotify daemon 's/^      failed) dx_notify .*$/      failed) dx_notify "fan1_fail=$dx_al1 fan2_fail=$dx_al2: DX1215 fans set to full" ;;/'
-dx_mut stop-allowed      nostop     lib    's/^    full|middle|low) ;;$/    full|middle|low|stop) ;;/' 's/DX_LEVEL) \[\[ \$v =~ ^(full|middle|low)\$ \]\] ;;/DX_LEVEL) [[ $v =~ ^(full|middle|low|stop)$ ]] ;;/'
-dx_mut dx-uses-all-disks auto       lib    's/^    \[ "\$(synohw_disk_box "\$dev")" = dx \] || continue$/    :/'
-dx_mut redundant-writes  auto       daemon 's/if \[ "\$want" != "\$lvl" \] || \[ \$((EPOCHSECONDS - dx_wrote_at))/if true || [ $((EPOCHSECONDS - dx_wrote_at))/'
-dx_mut no-noread-middle  unreadable daemon 's/\[ "\$(synohw_dx_rank "\$want")" -lt 2 \] \&\& { want=middle; why=noread; }/:/'
-dx_mut manual-no-alert   dsmode     daemon 's/\[ "\$want_alert" = 1 \] \&\& \[ "\$want_duty" -lt 99 \] \&\& { want_duty=99; chosen=alert; }/:/'
-dx_mut led-no-dsbl       leds       lib    's/    case "\$_status" in DISK_DSBL|DISK_DSBL_NEW|DISK_INVALID|DISK_WRONG) r=1;/    case "$_status" in NEVER) r=1;/'
-dx_mut led-no-smart      leds       lib    's/\$9 == "FAILING_NOW"/$9 == "NEVER"/'
-dx_mut led-no-clear      leds       daemon 's/^  declare -F led_clear >\/dev\/null \&\& led_clear .*$/  :/'
-dx_mut led-ignore-off    leds       daemon 's/\[ "\$(<"\$d\/leds_enabled")" = 1 \] \&\& want/true \&\& want/'
-dx_mut led-health-no     leds       daemon 's/^  if \[ "\$LED_HEALTH" != yes \]; then$/  if false; then/'
-dx_mut drive-times-lost-at-restart drive daemon 's/^if \[ -r "\$HIST_IDS" \]; then$/if false; then/'
-dx_mut drive-change-not-timed drive daemon 's/^    if \[ "\$hid_known" = 1 \]; then hat\[\$k\]=\$EPOCHSECONDS; else hat\[\$k\]=0; fi.*$/    hat[$k]=0/'
-[ $mdx_ok = $mdx_n ] && ok "DX mutation check: $mdx_ok/$mdx_n broken copies (alarm->full, never stop, DX disks only, no redundant writes, unreadable->middle, MANUAL alert->99, the drive of a history key) fail their scenario" || bad "DX mutations: only $mdx_ok/$mdx_n caught"
+dx_mut no-alarm-full     alarm "alarm: fan1_fail=1 -> full written, why alarm"      daemon 's/^  if \[ \$al = 1 \]; then want=full; why=alarm; fi$/  :/'
+dx_mut notify-in-the-loop alarmnotify "alarm notify: the keepalive goes on while the notification is being sent" daemon 's/^    rm -f "\$SYNOHW_RUN\/dx-notify.out" ) <\/dev\/null >\/dev\/null 2>&1 &$/    rm -f "$SYNOHW_RUN\/dx-notify.out" ) <\/dev\/null >\/dev\/null 2>\&1/'
+dx_mut notify-says-set-anyway alarmnotify "alarm notify: when the write fails the text says so" daemon 's/^      failed) dx_notify .*$/      failed) dx_notify "fan1_fail=$dx_al1 fan2_fail=$dx_al2: DX1215 fans set to full" ;;/'
+dx_mut stop-allowed      nostop "never stop: DX_LEVEL=stop refused by the cfg parser"     lib    's/^    full|middle|low) ;;$/    full|middle|low|stop) ;;/' 's/DX_LEVEL) \[\[ \$v =~ ^(full|middle|low)\$ \]\] ;;/DX_LEVEL) [[ $v =~ ^(full|middle|low|stop)$ ]] ;;/'
+dx_mut dx-uses-all-disks auto "auto: DS disk 50 C (V70 on the DS) does not raise the DX"       lib    's/^    \[ "\$(synohw_disk_box "\$dev")" = dx \] || continue$/    :/'
+dx_mut redundant-writes  auto "auto: wanted == read (low): no write at all over 3 s"       daemon 's/if \[ "\$want" != "\$lvl" \] || \[ \$((EPOCHSECONDS - dx_wrote_at))/if true || [ $((EPOCHSECONDS - dx_wrote_at))/'
+dx_mut no-noread-middle  unreadable "unreadable: DX disk spun up without a reading -> middle written" daemon 's/\[ "\$(synohw_dx_rank "\$want")" -lt 2 \] \&\& { want=middle; why=noread; }/:/'
+dx_mut manual-no-alert   dsmode "ds manual: disk 58 C (LOW ALERT band) -> V99"     daemon 's/\[ "\$want_alert" = 1 \] \&\& \[ "\$want_duty" -lt 99 \] \&\& { want_duty=99; chosen=alert; }/:/'
+dx_mut led-no-dsbl       leds "leds: disk1 DISK_DSBL -> host18 fault 1"       lib    's/    case "\$_status" in DISK_DSBL|DISK_DSBL_NEW|DISK_INVALID|DISK_WRONG) r=1;/    case "$_status" in NEVER) r=1;/'
+dx_mut led-no-smart      leds "leds: parity SMART 5 FAILING_NOW -> ds 05:00.0 fault_mask 1"       lib    's/\$9 == "FAILING_NOW"/$9 == "NEVER"/'
+dx_mut led-no-clear      leds "leds: daemon stop clears the orange it set"       daemon 's/^  declare -F led_clear >\/dev\/null \&\& led_clear .*$/  :/'
+dx_mut led-ignore-off    leds "leds: controller LEDs off -> its fault_mask is not written"       daemon 's/\[ "\$(<"\$d\/leds_enabled")" = 1 \] \&\& want/true \&\& want/'
+dx_mut led-health-no     leds "leds: LED_HEALTH=no -> nothing written although disk1 is disabled"       daemon 's/^  if \[ "\$LED_HEALTH" != yes \]; then$/  if false; then/'
+dx_mut drive-times-lost-at-restart drive "drive: a restart keeps the noted times" daemon 's/^if \[ -r "\$HIST_IDS" \]; then$/if false; then/'
+dx_mut drive-change-not-timed drive "drive: another drive in a slot is noted with the time the daemon first saw it" daemon 's/^    if \[ "\$hid_known" = 1 \]; then hat\[\$k\]=\$EPOCHSECONDS; else hat\[\$k\]=0; fi.*$/    hat[$k]=0/'
+[ $mdx_ok = $mdx_n ] && ok "DX mutation check: $mdx_ok/$mdx_n broken copies (alarm->full, never stop, DX disks only, no redundant writes, unreadable->middle, MANUAL alert->99, the drive of a history key) fail the check each is aimed at" || bad "DX mutations: only $mdx_ok/$mdx_n caught"
 find "$T" -name __pycache__ -prune -exec rm -rf {} +
 echo; [ $fails = 0 ] && echo "SUITE: ALL PASS" || echo "SUITE: $fails FAILED"; exit $fails
