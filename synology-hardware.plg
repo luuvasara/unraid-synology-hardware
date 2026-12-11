@@ -1,12 +1,12 @@
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
   <!ENTITY name    "synology-hardware">
-  <!ENTITY version "2026.12.11a">
+  <!ENTITY version "2026.12.11b">
   <!ENTITY gitURL  "https://raw.githubusercontent.com/luuvasara/unraid-synology-hardware/main">
   <!ENTITY pluginURL "&gitURL;/synology-hardware.plg">
   <!ENTITY pkg     "synology-hardware-&version;-x86_64-1.txz">
   <!ENTITY pkgURL  "&gitURL;/packages/&pkg;">
-  <!ENTITY md5     "bf1198bc1d47f35d998f000569829d1b">
+  <!ENTITY md5     "6f29ff0237f4827e5aa4ab7e92168144">
 ]>
 <!-- Written: 2026-10-24. Hardware support for the Synology DS2415+ (front-panel MCU, fan, LEDs, real MACs).
      Install: Plugins, Install Plugin, https://raw.githubusercontent.com/luuvasara/unraid-synology-hardware/main/synology-hardware.plg
@@ -16,6 +16,10 @@
 <PLUGIN name="&name;" author="synology-hardware project" version="&version;" min="7.0.0" launch="Settings/SynologyHW" icon="synology-hardware.png" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-synology-hardware/issues">
 
 <CHANGES>
+###2026.12.11b
+- Report: when the collector fails or hits its 90 s time limit, the report now says so ("### collector incomplete: ...") instead of looking complete; before, its exit status was never read.
+- After updating, nothing needs restarting.
+
 ###2026.12.11a
 - The plugin file names its issue tracker (support=), so the Plugins page can link to it.
 - The package carries its description: installing it now shows what the plugin is for under "PACKAGE DESCRIPTION:" instead of an empty heading.

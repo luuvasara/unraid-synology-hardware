@@ -2,6 +2,10 @@
 
 Copied by the build from the <CHANGES> block of synology-hardware.plg; edit the .plg, not this file.
 
+## 2026.12.11b
+- Report: when the collector fails or hits its 90 s time limit, the report now says so ("### collector incomplete: ...") instead of looking complete; before, its exit status was never read.
+- After updating, nothing needs restarting.
+
 ## 2026.12.11a
 - The plugin file names its issue tracker (support=), so the Plugins page can link to it.
 - The package carries its description: installing it now shows what the plugin is for under "PACKAGE DESCRIPTION:" instead of an empty heading.
