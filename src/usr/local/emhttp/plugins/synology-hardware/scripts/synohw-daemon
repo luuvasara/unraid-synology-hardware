@@ -532,6 +532,8 @@ sweep_tick() {   # called every TICK from the main loop
   if [ -e "$SW_STOP" ]; then
     rm -f "$SW_STOP"
     [ "$sw_on" = 1 ] && { sweep_finish stopped "stopped by 'sweep stop'" row; return 0; }
+    # 2026.12.11c: a stop also takes back a plan that is still waiting to be picked up
+    [ -e "$SW_REQ" ] && { rm -f "$SW_REQ"; synohw_log "SWEEP: the queued plan was cancelled by 'sweep stop' before it started"; }
   fi
   if [ "$sw_on" != 1 ]; then
     if [ -e "$SW_REQ" ]; then plan=$(<"$SW_REQ"); rm -f "$SW_REQ"; sweep_begin "$plan"; fi

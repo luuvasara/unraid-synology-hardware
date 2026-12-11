@@ -3,7 +3,7 @@
 Written: 2026-10-25. Runs on the build host only. Same harness idea as mcu_pty_test.py; sweep timings are shrunk
 through the cfg (SWEEP_SAMPLE=1, SWEEP_MIN_HOLD=2, SWEEP_MAX_HOLD=4, SWEEP_SETTLE_WINDOW=2).
 usage: sweep_pty_test.py [--scripts DIR] [--rc FILE] [--only name,name]   (--scripts/--rc/--only: mutation checks)"""
-import glob, os, pty, re, subprocess, sys, tempfile, threading, time, tty
+import glob, os, pty, re, signal, subprocess, sys, tempfile, threading, time, tty
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RC = f"{ROOT}/src/etc/rc.d/rc.synology-hardware"
@@ -296,11 +296,35 @@ def sc_added_disk():
     time.sleep(0.8)
     check("added disk: one table duty resent, plan step 2 never sent", len(vs(n)) == 1 and "V25" not in vs(m) and vs(n)[0] != "V30", str(vs(n)))
 
+def sc_stop_queued():
+    m = start(LONG); n = len(events)
+    pid = int(open(f"{RUN}/pid").read()); res = {}
+    os.kill(pid, signal.SIGSTOP)                     # the daemon does not tick, so the plan stays queued
+    try:
+        a = threading.Thread(target=lambda: res.update(start=rc("sweep", "start", "30 25")), daemon=True); a.start()
+        queued = wait_for(lambda: os.path.exists(f"{RUN}/sweep.request"), 5)
+        b = threading.Thread(target=lambda: res.update(stop=rc("sweep", "stop")), daemon=True); b.start()
+        time.sleep(1.0)
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    a.join(40); b.join(40); time.sleep(1.5)
+    check("stop queued: the plan was waiting when 'sweep stop' ran, and stop did not answer 'no sweep running'",
+          queued and "stop" in res and "no sweep running" not in res["stop"].stdout, str(res.get("stop")))
+    check("stop queued: the queued plan never starts (no V30, state not running, request gone)",
+          "V30" not in vs(n) and st().get("state") != "running" and not os.path.exists(f"{RUN}/sweep.request"), str((vs(n), st())))
+    check("stop queued: 'sweep stop' rc=0, 'sweep start' reports that nothing runs (rc!=0), the syslog says the plan was cancelled",
+          "start" in res and res["start"].returncode != 0 and res["stop"].returncode == 0 and "queued plan was cancelled" in open(f"{tmp}/log").read(), str(res))
+    n2 = len(events); r = rc("sweep", "start", "30")
+    check("stop queued: a later start runs normally", r.returncode == 0 and wait_for(lambda: "V30" in vs(n2), 5), r.stdout + r.stderr)
+    r = rc("sweep", "stop")
+    check("stop queued: and a normal stop still ends it", r.returncode == 0 and st().get("state") == "stopped", r.stdout + str(st()))
+
 SC = {"settle": sc_settle, "maxhold": sc_maxhold, "disk-abort": sc_disk_abort, "cpu-abort": sc_cpu_abort, "byte-abort": sc_byte_abort,
       "unreadable": sc_unreadable, "start-unreadable": sc_start_unreadable, "reassert": sc_reassert, "badplan": sc_badplan,
       "running": sc_running, "restart": sc_restart,
       "start-hot": sc_start_hot,
-      "added-disk": sc_added_disk}
+      "added-disk": sc_added_disk,
+      "stop-queued": sc_stop_queued}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)
