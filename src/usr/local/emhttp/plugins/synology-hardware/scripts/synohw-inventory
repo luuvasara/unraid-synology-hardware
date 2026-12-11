@@ -30,8 +30,9 @@ if [ "${SYNOHW_INV_LOCKED:-}" != 1 ]; then           # another run is busy: exit
 fi
 rmdir "$INV/.lock" 2>/dev/null                       # the lock directory of 2026.12.11b and older
 t0=$EPOCHSECONDS; n_smart=0; n_skip=0; n_nic=0
-keep=" "
+keep=" "; listed=0
 if list=$(synohw_disk_list); then
+  listed=1
   while read -r key r dev id src; do
     [ -n "$key" ] || continue
     [[ $dev =~ ^[a-z0-9]{1,16}$ ]] || continue
@@ -43,10 +44,13 @@ if list=$(synohw_disk_list); then
     n_smart=$((n_smart + 1))
   done <<<"$list"
 fi
-for f in "$INV"/smart-*.txt; do
-  [ -e "$f" ] || continue
-  [[ $keep == *" ${f##*/} "* ]] || rm -f "$f"
-done
+# only a disk list that could be read says which disks are gone (2026.12.11c); without one nothing is removed
+if [ $listed = 1 ]; then
+  for f in "$INV"/smart-*.txt; do
+    [ -e "$f" ] || continue
+    [[ $keep == *" ${f##*/} "* ]] || rm -f "$f"
+  done
+fi
 for d in "$SYSNET"/*; do
   [ -e "$d/device" ] || continue                     # physical ports only (eth0..3), not bond0/br0/veth
   nic=${d##*/}; [[ $nic =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || continue

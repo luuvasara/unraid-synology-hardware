@@ -50,4 +50,14 @@ h=$(head -1 "$D/run/inventory/smart-sdb.txt" 2>/dev/null)
 [ "$dur" -le 8 ] && [[ $h == *" rc=137" ]] && ! kill -0 "$(head -1 "$D/slowpids")" 2>/dev/null \
   && pass "a collector that ignores the time limit is ended (1 s limit, the run took $dur s) and recorded as rc=137" \
   || fail "a collector that ignores the time limit was not ended [the run took $dur s for a 1 s limit; $h]"
+
+# 4. a disk list that cannot be read removes nothing; one that can be read still removes the file of a vanished disk
+: >"$D/calls"; run; echo old >"$D/run/inventory/smart-sdz.txt"
+mv "$D/disks.ini" "$D/disks.away"; run
+[ -s "$D/run/inventory/smart-sdb.txt" ] && [ -s "$D/run/inventory/smart-sdc.txt" ] && [ -e "$D/run/inventory/smart-sdz.txt" ] \
+  && pass "a run that cannot read the disk list leaves the cached disk files alone" \
+  || fail "a run that cannot read the disk list removed cached disk files [left: $(cd "$D/run/inventory" && echo smart-*)]"
+mv "$D/disks.away" "$D/disks.ini"; run
+[ -s "$D/run/inventory/smart-sdb.txt" ] && [ ! -e "$D/run/inventory/smart-sdz.txt" ] && pass "with the list readable again the file of a vanished disk is removed" \
+  || fail "the file of a vanished disk was not removed [left: $(cd "$D/run/inventory" && echo smart-*)]"
 exit $e
