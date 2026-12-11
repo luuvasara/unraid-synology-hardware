@@ -2,7 +2,8 @@
 # cron-wait-test.sh <scripts dir> - what synohw-cron does when update_cron fails. One PASS or FAIL line per check, exit 1
 # when a check failed. update_cron is a stub; nothing outside a temporary directory is touched.
 S=${1:?usage: $0 <scripts dir with synohw-cron and synohw-lib.sh>}
-D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+D=$(mktemp -d) && [ -d "$D" ] || { echo "FAIL no scratch directory (mktemp -d failed)"; exit 1; }
+trap 'rm -rf "$D"' EXIT
 e=0; pass() { echo "PASS $*"; }; fail() { echo "FAIL $*"; e=1; }
 touch "$D/registered.plg"; mkdir -p "$D/bin"
 printf '#!/bin/bash\nwhile [ $# -gt 1 ]; do shift; done\necho "$1" >>"$SYNOHW_TEST_SYSLOG"\n' >"$D/bin/logger"; chmod +x "$D/bin/logger"; PATH=$D/bin:$PATH   # syslog lines land in a file

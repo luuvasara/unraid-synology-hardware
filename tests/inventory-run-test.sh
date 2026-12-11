@@ -3,7 +3,8 @@
 # Prints one PASS or FAIL line per check, exit 1 when a check failed. Stub smartctl/ethtool/dmesg, nothing real is queried.
 S=${1:?usage: $0 <scripts dir with synohw-inventory and synohw-lib.sh>}
 s=$S/synohw-inventory
-D=$(mktemp -d); trap 'xargs -r kill <"$D/slowpids" 2>/dev/null; rm -rf "$D"' EXIT
+D=$(mktemp -d) && [ -d "$D" ] || { echo "FAIL no scratch directory (mktemp -d failed)"; exit 1; }
+trap 'xargs -r kill <"$D/slowpids" 2>/dev/null; rm -rf "$D"' EXIT
 e=0; pass() { echo "PASS $*"; }; fail() { echo "FAIL $*"; e=1; }
 mkdir -p "$D/bin" "$D/sys/block" "$D/run/inventory" "$D/net"
 printf '["parity"]\nname="parity"\ndevice="sdb"\nstatus="DISK_OK"\nspundown="0"\ntemp="35"\n["disk1"]\nname="disk1"\ndevice="sdc"\nstatus="DISK_OK"\nspundown="0"\ntemp="31"\n' >"$D/disks.ini"

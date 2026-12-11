@@ -5,7 +5,8 @@ T=$(cd "$(dirname "$0")" && pwd); S=$T/../src/usr/local/emhttp/plugins/synology-
 fails=0
 ok()   { echo "PASS $1"; }
 bad()  { echo "FAIL $1 ${2:-}"; fails=$((fails+1)); }
-SCRATCH=$(mktemp -d); trap 'rm -rf "$SCRATCH"' EXIT
+SCRATCH=$(mktemp -d) && [ -d "$SCRATCH" ] || { echo "FAIL no scratch directory (mktemp -d failed): nothing was run"; exit 1; }   # never go on with an empty path: the stub below would become /bin/logger
+trap 'rm -rf "$SCRATCH"' EXIT
 SRC=$T/../src; PLG=$T/../synology-hardware.plg
 # stub `logger` first in PATH: every syslog line lands in $SYNOHW_TEST_SYSLOG as "<tag>: <message>"
 mkdir -p "$SCRATCH/bin"; cat >"$SCRATCH/bin/logger" <<'STUB'
@@ -266,7 +267,7 @@ else echo "SKIP node --check and charts_test.cjs (node not installed)"; fi
 # text only) must lose the Unassigned Devices badge, or the check proves nothing
 if command -v google-chrome >/dev/null; then
   badges_run() {   # $1 = badge script to load; prints the RESULT line
-    local d; d=$(mktemp -d "$SCRATCH/badges.XXXX"); cp "$1" "$d/b.js"; sed 's|BADGES_JS|b.js|' "$T/badges/main-rows.html" >"$d/t.html"
+    local d; d=$(mktemp -d "$SCRATCH/badges.XXXX") && [ -d "$d" ] || return 1; cp "$1" "$d/b.js"; sed 's|BADGES_JS|b.js|' "$T/badges/main-rows.html" >"$d/t.html"
     timeout 60 google-chrome --headless=new --disable-gpu --no-sandbox --user-data-dir="$d/prof" --allow-file-access-from-files \
       --virtual-time-budget=3000 --dump-dom "file://$d/t.html" 2>/dev/null | grep -o 'RESULT [a-z]*=[^<]*'; }
   want="RESULT array=DS1@name ud=DX2@name ud2=DX10@name other=- part=-"
