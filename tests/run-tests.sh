@@ -258,7 +258,9 @@ ok "php -l: the 7 page files, status.php, synohw-status.php, synohw-hw.php, syno
 # graphs (2026.10.25f): the page script parses; the vendored uPlot is the exact npm 1.6.32 build with its MIT licence; the page loads
 # nothing from the internet (no http(s):// script/link src)
 if command -v node >/dev/null; then node --check "$P/js/synohw-charts.js" && node --check "$P/js/synohw-page.js" && node --check "$P/js/synohw-badges.js" && ok "node --check js/synohw-charts.js js/synohw-page.js js/synohw-badges.js" || bad "node --check page scripts"
-else echo "SKIP node --check (node not installed)"; fi
+  # 2026.12.11c: what the History tab and the 5 s poll ask for, and which reply ends up on the page (stand-ins for jQuery and uPlot)
+  node "$T/charts_test.cjs" "$P" && ok "page scripts: history requests and the live poll (charts_test.cjs)" || bad "page scripts: history requests and the live poll (charts_test.cjs)"
+else echo "SKIP node --check and charts_test.cjs (node not installed)"; fi
 # 2026.11.09a: Main page badges on rows copied from a real Main page (array row, Unassigned Devices rows with and without the
 # "Clear Disk" link, a drive in no bay, a partition row), in headless Chrome; then the same page with the old matcher (whole cell
 # text only) must lose the Unassigned Devices badge, or the check proves nothing

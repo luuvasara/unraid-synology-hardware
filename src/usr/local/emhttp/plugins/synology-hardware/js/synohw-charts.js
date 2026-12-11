@@ -30,7 +30,9 @@
 
   var S = {               // state
     range: 86400, hist: null, meta: null, cores: false, cpuThr: false, hidden: {}, charts: {}, sweep: null, loading: false,
-    hoverIdx: null
+    hoverIdx: null,
+    loadId: 0,            // number of the newest history request: an older one that answers late is ignored
+    histRange: 0          // the range S.hist was loaded for (differs from S.range while a range change is under way or has failed)
   };
   function el(id) { return document.getElementById(id); }
   function tok(name) {
@@ -425,26 +427,30 @@
     if (S.sweep) sweepBuild();   // its disk colours follow the history's
   }
   function load() {
+    var want = S.range, id = ++S.loadId;
     S.loading = true;
-    msg('Loading the last ' + RANGES[S.range] + ' of history ...', 'grey-text');
-    $.post(URL_, { action: 'history', range: S.range }).done(function (r) {
+    msg('Loading the last ' + RANGES[want] + ' of history ...', 'grey-text');
+    $.post(URL_, { action: 'history', range: want }).done(function (r) {
+      if (id !== S.loadId) return;   // a newer request is out: its answer is the one to show
       if (!r || !r.ok || !r.hist) { S.failAt = Date.now(); msg('History request failed: ' + ((r && r.error) || 'unexpected reply') + '; retrying every 30 s.', 'red-text'); return; }
-      S.meta = r.meta; S.hist = r.hist; rebuild();
+      S.meta = r.meta; S.hist = r.hist; S.histRange = want; rebuild();
     }).fail(function (x, t) {
+      if (id !== S.loadId) return;
       S.failAt = Date.now();
       msg('History request failed (HTTP ' + x.status + (t ? ', ' + t : '') + '). The tables below still show min/max; retrying every 30 s.', 'red-text');
-    }).always(function () { S.loading = false; });
+    }).always(function () { if (id === S.loadId) S.loading = false; });
   }
   /* parameters the page's 5 s poll adds, so one request carries the live HTML and the new samples */
   function pollParams() {
-    var p = {};
-    if (!S.hist && !S.loading && S.failAt && Date.now() - S.failAt >= 30000) load();   // the first load failed: try again
-    if (S.hist && !S.loading && visible(el('synohw-graphs'))) { p.range = S.range; p.since = S.hist.t.length ? S.hist.t[S.hist.t.length - 1] : 0; }
+    var p = {}, have = !!S.hist && S.histRange === S.range;   // the history on the page is the selected range's
+    if (!have && !S.loading && S.failAt && Date.now() - S.failAt >= 30000) load();   // the load failed (the first one, or a range change): try again
+    if (have && !S.loading && visible(el('synohw-graphs'))) { p.range = S.range; p.since = S.hist.t.length ? S.hist.t[S.hist.t.length - 1] : 0; }
     if (el('synohw-sweep-graphs') && visible(el('synohw-sweep-box'))) { p.sweep_since = S.sweep && S.sweep.t.length ? S.sweep.t[S.sweep.t.length - 1] : 0; p.sweep_id = S.sweep ? S.sweep.id : 0; }
     return p;
   }
   function append(d) {
     var h = S.hist; if (!h || d.range !== S.range) return;
+    if (h.t.length && d.since !== h.t[h.t.length - 1]) return;   // not the samples after our last one: the answer to an older poll
     var n0 = h.t.length, keysChanged = false, from = d.now - S.range, i, k, cut = 0, dx0 = hasDx();
     Object.keys(d.disks).forEach(function (k) { if (!h.disks[k]) keysChanged = true; });
     Object.keys(d.cores).forEach(function (k) { if (!h.cores[k]) keysChanged = true; });
