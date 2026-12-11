@@ -16,9 +16,8 @@ they are not part of synodeb.
 **[Synology Expansion Unit Driver](https://github.com/luuvasara/unraid-synology-expansion)** adds the kernel driver for the DX1215 expansion unit: its fan level and alarms, power status, unit model and the bay LEDs, which this plugin reads and uses.
 It is needed for a DX1215 and for the bay LEDs. The DS2415+ fans, status LEDs and MAC addresses work without it.
 
-Status: experimental. Developed and tested on one DS2415+ (Intel Atom C2538) with one DX1215
-expansion unit, Unraid 7.3.4 (kernel 6.18.58-Unraid). Other models are not supported; the
-Report tab exists to collect what other units look like.
+Status: experimental. Supported: the DS2415+ (Intel Atom C2538) and the DX1215 expansion unit.
+Other models are not supported; the Report tab exists to collect what other units look like.
 
 ## What it does
 
@@ -36,8 +35,8 @@ Report tab exists to collect what other units look like.
 
 | Model | State |
 |---|---|
-| DS2415+ (Intel Atom C2538) | tested: fans, LEDs, MACs, bay map, inventory |
-| DX1215 expansion unit | tested, through the Synology Expansion Unit Driver plugin |
+| DS2415+ (Intel Atom C2538) | supported: fans, LEDs, MACs, bay map, inventory |
+| DX1215 expansion unit | supported, through the Synology Expansion Unit Driver plugin |
 | other C2538 units (DS415+, DS1515+, DS1815+, RS815(RP)+, RS2416(RP)+) | not supported yet; please send a report from the Report tab |
 
 ### Known limits
