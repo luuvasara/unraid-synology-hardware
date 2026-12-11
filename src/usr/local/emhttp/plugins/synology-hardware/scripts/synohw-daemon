@@ -22,6 +22,8 @@
 #              2026.10.25h adds @dsm=AUTO|MANUAL and the DX1215 tokens @dx=<level read|none> @dxwant=<level|-> @dxwhy=<rule>
 #              @dxal=<fan1 + 2*fan2 alarm bits> @dxt=<hottest DX disk C|standby|-> (the 25f/g parser reads only @mode/@why/@want/@sweep
 #              and skips the rest, so 25h lines read the same there). @why gains manual and alert (DS_MODE=MANUAL).
+#   history.ids (2026.12.11c) "<disk key> <id> <epoch>" per line: the drive each history key belongs to and since when
+#              (0 = already there when the first daemon looked); the page leaves out a key's samples from before that
 #   leds       (2026.10.26a) the last bay LED evaluation, read by both plugins' pages: "#at <epoch>", "#health yes|no|nomod",
 #              then one TAB-separated line per disk in a bay: box (ds|dx), bay, device, fault (0|1), reason
 #   dx         (2026.10.25h) key=value copy of /sys/kernel/synology_dx/unit/* made at every DX evaluation; the page reads this copy
@@ -40,6 +42,7 @@ mkdir -p "$SYNOHW_RUN" || exit 1
 STATE=$SYNOHW_RUN/state
 SHUTFLAG=$SYNOHW_RUN/shutdown
 HIST=$SYNOHW_RUN/history
+HIST_IDS=$SYNOHW_RUN/history.ids
 HIST_MAX=${SYNOHW_HIST_MAX:-3000}   # 24 h at CPU_PERIOD=30 s is 2880 lines (about 150 KB)
 READER_PID=
 STARTED=$EPOCHSECONDS
@@ -139,6 +142,31 @@ write_state() {
   } >"$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
 }
 
+# 2026.12.11c: the drive behind each history key (hist_ids_note, called with every disk reading). A key is never dropped, so
+# a slot that was empty for a while and then holds another drive counts as a change; the keys are slot and device names, so
+# the list stays as short as the disk list. A drive without an id is not noted.
+declare -A hid=() hat=()
+hid_known=0
+if [ -r "$HIST_IDS" ]; then
+  hid_known=1
+  while read -r _hk _hi _ht; do
+    [[ $_hk =~ ^[A-Za-z0-9_-]{1,32}$ && $_hi =~ ^[A-Za-z0-9._-]{1,64}$ && $_ht =~ ^[0-9]{1,12}$ ]] && { hid[$_hk]=$_hi; hat[$_hk]=$_ht; }
+  done <"$HIST_IDS"
+fi
+hist_ids_note() {   # $1 = the lines of synohw_disk_list
+  local k r d i s ch=0 any=0
+  while read -r k r d i s; do
+    [ -n "$k" ] && [ -n "$i" ] && [ "$i" != - ] || continue
+    any=1
+    [ "${hid[$k]-}" = "$i" ] && continue
+    if [ "$hid_known" = 1 ]; then hat[$k]=$EPOCHSECONDS; else hat[$k]=0; fi   # no list from an earlier daemon: nothing says the samples are another drive's
+    hid[$k]=$i; ch=1
+  done <<<"$1"
+  [ "$any" = 1 ] && hid_known=1
+  [ "$ch" = 1 ] || return 0
+  for k in "${!hid[@]}"; do echo "$k ${hid[$k]} ${hat[$k]}"; done >"$HIST_IDS.tmp" && mv -f "$HIST_IDS.tmp" "$HIST_IDS"
+}
+
 read_cpu() {
   cpu_t=$(synohw_cpu_temp) || cpu_t=; cpu_at=$EPOCHSECONDS
   cores_hist=$(synohw_cpu_cores | awk '$1 ~ /^[A-Za-z0-9_-]+$/ {printf " core:%s=%s", $1, $2}')
@@ -148,6 +176,7 @@ read_disks() {
   disk_unread=${dout##* }; [[ $disk_unread =~ ^[0-9]+$ ]] || disk_unread=0
   disk_at=$EPOCHSECONDS
   disks_hist=$(synohw_disk_temps | awk '{printf " %s=%s", $1, $2}')
+  hist_ids_note "$(synohw_disk_list)"
 }
 
 hist_n=0

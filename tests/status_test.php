@@ -505,5 +505,26 @@ ok('dx on (normal): not standby, green verdict, no "switched off" text anywhere'
 [$s, $h] = render('nodx');
 ok('no driver: never called standby', synohw_dx_standby($s) === false && strpos($h['ov_dx'] . $h['dx'], 'standby)') === false, $h['ov_dx']);
 
+// 2026.12.11c: the history of a place whose drive was replaced (run/history.ids from the daemon)
+$ovh = json_decode(file_get_contents("$root/ov-normal.json"), true);
+$H = "$root/histids"; shell_exec('rm -rf ' . escapeshellarg($H) . '; mkdir -p ' . escapeshellarg($H) . ' && cp -a ' . escapeshellarg($ovh['run']) . '/. ' . escapeshellarg($H));
+$GLOBALS['synohw_path_override'] = array_merge($ovh, ['run' => $H]);
+$ph = synohw_paths(); $t0 = $ph['now']; $did = array_column(synohw_disks($ph)['list'], 'id', 'name');
+$hl = fn($t, $a, $b) => ($t0 - $t) . " cpu=40 duty=20 parity=$a disk1=$b @mode=LOW @why=disk @want=20\n";
+file_put_contents("$H/history", $hl(3600, 55, 30) . $hl(1800, 56, 31) . $hl(600, 33, 32) . $hl(300, 34, 32));
+$stat = function () use ($ph) { $s = synohw_collect($ph); return [$s['hist']['sensors'], synohw_render_all($s)['temps_ds'], synohw_history_series($ph, 86400)]; };
+if (is_file("$H/history.ids")) unlink("$H/history.ids");
+[$sn0] = $stat();
+ok('history of a replaced drive: without a note from the daemon every sample of the slot counts (parity up to 56 from 4 samples)', $sn0['parity']['max'] === 56 && $sn0['parity']['n'] === 4, json_encode($sn0['parity']));
+file_put_contents("$H/history.ids", "parity {$did['parity']} " . ($t0 - 900) . "\ndisk1 {$did['disk1']} 0\n"); [$sn1, $tb1, $se1] = $stat();
+ok('history of a replaced drive: samples from before the daemon first saw the drive in the slot are left out (parity 33..34 from 2 samples, not 55 and 56); a slot noted at 0 keeps all four; the row says since when',
+   $sn1['parity']['min'] === 33 && $sn1['parity']['max'] === 34 && $sn1['parity']['n'] === 2 && $sn1['disk1']['min'] === 30 && $sn1['disk1']['n'] === 4
+   && strpos($tb1, 'this drive since ' . date('D H:i', $t0 - 900)) !== false && substr_count($tb1, 'this drive since') === 1, json_encode($sn1) . $tb1);
+ok('history of a replaced drive: the graph has no value for that slot before the change (null, state "-"); the other slot and the CPU keep theirs',
+   $se1['disks']['parity'] === [null, null, 33, 34] && $se1['dst']['parity'] === '--nn' && $se1['disks']['disk1'] === [30, 31, 32, 32] && $se1['cpu'] === [40, 40, 40, 40], json_encode([$se1['disks'], $se1['dst']]));
+file_put_contents("$H/history.ids", "parity SOME_OTHER-DRIVE 0\ndisk1 {$did['disk1']} 0\n"); [, $tb2] = $stat();
+ok('history of a replaced drive: a slot whose noted drive is not the one in it now shows no min, max or sample count, and says so',
+   preg_match('#<td>parity</td><td>.*?</td><td>[^<]*</td><td>-</td><td>-</td><td>0<br><span class="grey-text">new drive, no samples yet</span></td>#s', $tb2) === 1, $tb2);
+
 ok('no PHP notice or warning in the status library', !$warnings, implode('; ', array_slice($warnings, 0, 5)));
 exit($fails ? 1 : 0);

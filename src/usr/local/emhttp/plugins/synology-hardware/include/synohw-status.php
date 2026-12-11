@@ -204,10 +204,19 @@ function synohw_cpu(array $p): array {
   return ['list' => $temps, 'max' => $max];
 }
 
+/* 2026.12.11c: the drive each history key belongs to and since when (run/history.ids, written by the daemon): the history is kept
+ * per slot or device name, which the next drive in that place gets too, so a key's samples from before 'since' are another drive's */
+function synohw_history_ids(array $p): array {
+  $o = []; $f = "{$p['run']}/history.ids";
+  foreach (is_file($f) ? (@file($f, FILE_IGNORE_NEW_LINES) ?: []) : [] as $l)
+    if (preg_match('/^([A-Za-z0-9_-]{1,32}) ([A-Za-z0-9._-]{1,64}) (\d{1,12})$/', $l, $m)) $o[$m[1]] = ['id' => $m[2], 'since' => (int)$m[3]];
+  return $o;
+}
+
 /* history: per sensor min/max/samples over the last 24 h, plus the share of time at each fan duty */
 function synohw_history(array $p): array {
   $f = "{$p['run']}/history";
-  $out = ['exists' => is_file($f), 'first' => 0, 'samples' => 0, 'sensors' => [], 'duty' => []];
+  $out = ['exists' => is_file($f), 'first' => 0, 'samples' => 0, 'sensors' => [], 'duty' => [], 'ids' => synohw_history_ids($p)];
   if (!$out['exists']) return $out;
   $from = $p['now'] - SYNOHW_HISTORY_WINDOW;
   foreach (@file($f, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
@@ -220,6 +229,7 @@ function synohw_history(array $p): array {
       if (!preg_match('/^([A-Za-z0-9_-]{1,32})=(\d{1,3}|\*|\?|-1)$/', $kv, $m)) continue;
       [, $k, $v] = $m;
       if ($k === 'duty') { if (ctype_digit($v)) $out['duty'][$v] = ($out['duty'][$v] ?? 0) + 1; continue; }
+      if (isset($out['ids'][$k]) && $ts < $out['ids'][$k]['since']) continue;   // another drive was in this place then
       $s = &$out['sensors'][$k];
       $s = $s ?? ['min' => null, 'max' => null, 'n' => 0, 'standby' => 0, 'unread' => 0];
       if (ctype_digit($v)) {
@@ -531,12 +541,15 @@ function synohw_render_temps(array $s, ?string $box = null): string {
     $bx = $s['disk_box'][$d['device']] ?? ['box' => 'unknown', 'bay' => null, 'bay_note' => ''];
     if ($box !== null && (($bx['box'] === 'dx') !== ($box === 'dx'))) continue;
     $shown++;
-    $x = ($hs[$d['name']] ?? []) + ['min' => null, 'max' => null, 'n' => 0, 'standby' => 0, 'unread' => 0];
+    $hi = $h['ids'][$d['name']] ?? null;                           // 2026.12.11c: the drive the daemon noted for this place
+    $other = $hi && $d['id'] !== '-' && $hi['id'] !== $d['id'];    // not this one yet: every sample here is another drive's
+    $x = ($other ? [] : ($hs[$d['name']] ?? [])) + ['min' => null, 'max' => null, 'n' => 0, 'standby' => 0, 'unread' => 0];
+    $sinceTxt = $other ? 'new drive, no samples yet' : ($hi && $hi['since'] > $now - SYNOHW_HISTORY_WINDOW ? 'this drive since ' . date('D H:i', $hi['since']) : '');
     $now_t = $d['temp'] !== null ? $fmt($d['temp']) : ($d['standby'] ? '<span class="grey-text">standby, not woken</span>' : '<span class="orange-text">no reading (spun up, temp="*"): fan floor 70 %</span>');
     $o .= '<tr><td>' . synohw_h($d['name']) . ($d['src'] === 'unassigned' ? ' <span class="grey-text">(unassigned)</span>' : '') . '</td><td>' . synohw_h($d['device'])
        . ($d['id'] !== '-' ? ' ' . synohw_h($d['id']) : '') . ($d['transport'] !== '' ? ' (' . synohw_h($d['transport']) . ')' : '')
        . ($box !== null ? '<br><span class="grey-text">' . ($bx['bay'] !== null ? 'bay ' . synohw_h($bx['bay']) : synohw_h($bx['bay_note'] ?: 'no bay number')) . '</span>' : '') . '</td><td>' . $now_t . '</td>'
-       . '<td>' . $fmt($x['min']) . '</td><td>' . $fmt($x['max']) . '</td><td>' . synohw_h($x['n']) . ($x['standby'] ? ' + ' . synohw_h($x['standby']) . ' standby' : '') . ($x['unread'] ? ' + ' . synohw_h($x['unread']) . ' no reading' : '') . '</td>'
+       . '<td>' . $fmt($x['min']) . '</td><td>' . $fmt($x['max']) . '</td><td>' . synohw_h($x['n']) . ($x['standby'] ? ' + ' . synohw_h($x['standby']) . ' standby' : '') . ($x['unread'] ? ' + ' . synohw_h($x['unread']) . ' no reading' : '') . ($sinceTxt !== '' ? '<br><span class="grey-text">' . synohw_h($sinceTxt) . '</span>' : '') . '</td>'
        . '<td>' . ($d['temp'] === null ? '-' : ($box === 'dx' ? synohw_margin($dxT[1][0] - $d['temp']) . ' / ' . synohw_margin($dxT[2][0] - $d['temp']) . ' / ' . synohw_margin(SYNOHW_DX_TABLE['shutdown'] - $d['temp'])
           : synohw_margin(SYNOHW_TABLES['LOW']['disk_alert'] - $d['temp']) . ' / ' . synohw_margin(SYNOHW_TABLES['HIGH']['disk_alert'] - $d['temp']))) . '</td></tr>';
   }
@@ -749,7 +762,7 @@ function synohw_core_labels(array $p): array {
 function synohw_history_series(array $p, int $range, int $since = 0): array {
   $now = $p['now']; $f = "{$p['run']}/history";
   $from = max($now - $range, $since + 1);
-  $rows = [];
+  $rows = []; $ids = synohw_history_ids($p);
   foreach (synohw_tail_lines($f, SYNOHW_GRAPH_BYTES) as $line) {
     $tok = explode(' ', trim($line));
     $ts = array_shift($tok);
@@ -762,7 +775,7 @@ function synohw_history_series(array $p, int $range, int $since = 0): array {
       if (preg_match('/^([A-Za-z0-9_-]{1,32})=(\d{1,3}|\*|\?|-1)$/', $kv, $m)) {
         if ($m[1] === 'cpu') $r['cpu'] = ctype_digit($m[2]) ? (int)$m[2] : null;
         elseif ($m[1] === 'duty') $r['duty'] = ctype_digit($m[2]) ? (int)$m[2] : null;
-        else $r['d'][$m[1]] = $m[2];
+        elseif (!isset($ids[$m[1]]) || $ts >= $ids[$m[1]]['since']) $r['d'][$m[1]] = $m[2];   // not another drive's sample
       } elseif (preg_match('/^core:([A-Za-z0-9_-]{1,40})=(-?\d{1,3}|\?)$/', $kv, $m)) {
         $r['c'][$m[1]] = $m[2] === '?' ? null : (int)$m[2];
       } elseif (preg_match('/^@(mode|why|want|sweep)=([A-Za-z-]{1,8}|\d{1,3})$/', $kv, $m)) {

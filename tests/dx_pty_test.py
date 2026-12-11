@@ -361,8 +361,46 @@ def sc_leds():
           rd(H) == "0" and rd(F) == "0" and (rd(f"{RUN}/leds") or "").startswith("#at ") and "#health no" in rd(f"{RUN}/leds"), str((rd(H), rd(f"{RUN}/leds"))))
     rc("stop"); time.sleep(0.3)
 
+def sc_drive():   # 2026.12.11c: which drive each history key belongs to and since when (run/history.ids)
+    global set_disks
+    def ids():
+        try: return {l.split()[0]: l.split()[1:] for l in open(f"{RUN}/history.ids").read().splitlines() if len(l.split()) == 3}
+        except FileNotFoundError: return {}
+    def disks(idp, id1=None):
+        one = lambda name, dev, i: f'["{name}"]\nname="{name}"\ndevice="{dev}"\nid="{i}"\nstatus="DISK_OK"\nspundown="0"\ntemp="30"\n'
+        open(f"{tmp}/disks.ini.tmp", "w").write(one("parity", "sdb", idp) + (one("disk1", "sde", id1) if id1 else "")); os.replace(f"{tmp}/disks.ini.tmp", f"{tmp}/disks.ini")
+    plain = set_disks
+    def begin(idp, id1):   # start() writes disks.ini itself: let it write the one with ids
+        global set_disks
+        set_disks = lambda ds, dx: disks(idp, id1)
+        try: start()
+        finally: set_disks = plain
+    rc("stop")
+    for f in ("history.ids", "history.ids.tmp"):
+        try: os.remove(f"{RUN}/{f}")
+        except FileNotFoundError: pass
+    begin("MODEL-A_SER1", "MODEL-B_SER1")
+    check("drive: the drives found by a daemon that has no earlier list are noted without a time (the slot's samples so far count as theirs)",
+          wait_for(lambda: ids().get("parity") == ["MODEL-A_SER1", "0"] and ids().get("disk1") == ["MODEL-B_SER1", "0"]), str(ids()))
+    t1 = int(time.time()); time.sleep(1.2)
+    disks("MODEL-A_SER1", "MODEL-B_SER2")
+    ok = wait_for(lambda: ids().get("disk1", [""])[0] == "MODEL-B_SER2")
+    since = ids().get("disk1", ["", "0"])[1]
+    check("drive: another drive in a slot is noted with the time the daemon first saw it; the other slot keeps its entry",
+          ok and t1 < int(since) <= int(time.time()) and ids().get("parity") == ["MODEL-A_SER1", "0"], str(ids()))
+    begin("MODEL-A_SER1", "MODEL-B_SER2"); settle(2.5)
+    check("drive: a restart keeps the noted times (the history outlives the daemon)", ids().get("disk1") == ["MODEL-B_SER2", since] and ids().get("parity") == ["MODEL-A_SER1", "0"], str(ids()))
+    disks("MODEL-A_SER1"); settle(2.5)
+    check("drive: an emptied slot keeps its entry", ids().get("disk1") == ["MODEL-B_SER2", since], str(ids()))
+    t2 = int(time.time()); time.sleep(1.2)
+    disks("MODEL-A_SER1", "MODEL-B_SER3")
+    check("drive: a slot that was empty and then holds another drive is a change too",
+          wait_for(lambda: ids().get("disk1", [""])[0] == "MODEL-B_SER3") and int(ids()["disk1"][1]) > t2, str(ids()))
+    hist = open(f"{RUN}/history").read().splitlines()
+    check("drive: the history lines keep their form (parity=30 disk1=30), no tmp file left", any(" parity=30 disk1=30 " in l for l in hist) and not os.path.exists(f"{RUN}/history.ids.tmp"), str(hist[-1:]))
+
 SC = {"auto": sc_auto, "dsmode": sc_dsmode, "alarm": sc_alarm, "alarmnotify": sc_alarmnotify, "unreadable": sc_unreadable, "manual": sc_manual, "nostop": sc_nostop,
-      "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds}
+      "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds, "drive": sc_drive}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)

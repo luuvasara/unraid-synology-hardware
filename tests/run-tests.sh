@@ -612,6 +612,8 @@ dx_mut led-no-smart      leds       lib    's/\$9 == "FAILING_NOW"/$9 == "NEVER"
 dx_mut led-no-clear      leds       daemon 's/^  declare -F led_clear >\/dev\/null \&\& led_clear .*$/  :/'
 dx_mut led-ignore-off    leds       daemon 's/\[ "\$(<"\$d\/leds_enabled")" = 1 \] \&\& want/true \&\& want/'
 dx_mut led-health-no     leds       daemon 's/^  if \[ "\$LED_HEALTH" != yes \]; then$/  if false; then/'
-[ $mdx_ok = $mdx_n ] && ok "DX mutation check: $mdx_ok/$mdx_n broken copies (alarm->full, never stop, DX disks only, no redundant writes, unreadable->middle, MANUAL alert->99) fail their scenario" || bad "DX mutations: only $mdx_ok/$mdx_n caught"
+dx_mut drive-times-lost-at-restart drive daemon 's/^if \[ -r "\$HIST_IDS" \]; then$/if false; then/'
+dx_mut drive-change-not-timed drive daemon 's/^    if \[ "\$hid_known" = 1 \]; then hat\[\$k\]=\$EPOCHSECONDS; else hat\[\$k\]=0; fi.*$/    hat[$k]=0/'
+[ $mdx_ok = $mdx_n ] && ok "DX mutation check: $mdx_ok/$mdx_n broken copies (alarm->full, never stop, DX disks only, no redundant writes, unreadable->middle, MANUAL alert->99, the drive of a history key) fail their scenario" || bad "DX mutations: only $mdx_ok/$mdx_n caught"
 find "$T" -name __pycache__ -prune -exec rm -rf {} +
 echo; [ $fails = 0 ] && echo "SUITE: ALL PASS" || echo "SUITE: $fails FAILED"; exit $fails
