@@ -306,7 +306,7 @@ function synohw_collect(array $p): array {
                'active' => strpos(synohw_read($p['crontab']), 'rc.synology-hardware watchdog') !== false],
     'version' => synohw_version($p),
     'dx' => $dx = synohw_dx($p),
-    'disk_box' => synohw_disk_boxes($p),               // 2026.10.25j: device -> box, bay (synohw-view.php)
+    'disk_box' => synohw_disk_boxes($p, $dx),               // 2026.10.25j: device -> box, bay (synohw-view.php)
     'bayleds' => synohw_bay_leds($p),                  // 2026.10.26a: driver LED state + the daemon's health record (synohw-view.php)
     'model' => synohw_models($p, $dx),                 // 2026.10.25j: main + expansion model, drawn or not
     'usb' => synohw_rear_usb($p),                      // 2026.10.25k: devices on the xHCI root ports = the rear USB 3.0 sockets

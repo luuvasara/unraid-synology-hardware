@@ -88,20 +88,24 @@ function synohw_box_name(?array $s, string $box): string {
   return $box === 'usb' ? 'USB' : 'unit unknown';
 }
 
-/* device -> box (synohw_disk_box) + bay number (see the header; null = not in a bay or not known) */
-function synohw_disk_boxes(array $p): array {
+/* device -> box (synohw_disk_box) + bay number (see the header; null = not in a bay, or the unit is not identified: bay_note says which) */
+function synohw_disk_boxes(array $p, ?array $dx = null): array {
   $out = [];
+  $m = synohw_models($p, $dx ?? synohw_dx($p));   // the numbering below is the DS2415+'s and the DX1215's: no number for any other unit
+  $dsKnown = $m['main']['model'] === 'DS2415+'; $dxKnown = $m['dx']['drawn'] && $m['dx']['model'] === 'DX1215';
   foreach (synohw_disks($p)['list'] as $d) {
     $b = synohw_disk_box($p, $d['device']);
     $b['bay'] = null; $b['bay_note'] = '';
     $pn = $b['ata'] !== null ? (int)synohw_read("{$p['ataport']}/ata{$b['ata']}/port_no") : 0;
     if ($b['box'] === 'ds') {
-      if (!isset(SYNOHW_DS_BAY_START[$b['pci']])) $b['bay_note'] = 'not on a bay controller (' . ($b['pci'] ?: 'controller unknown') . ')';
+      if (!$dsKnown) $b['bay_note'] = 'main unit not identified, so its bay numbering is not known';
+      elseif (!isset(SYNOHW_DS_BAY_START[$b['pci']]) || $b['pci_id'] !== '1b4b:9215') $b['bay_note'] = 'not on a bay controller (' . ($b['pci'] ?: 'controller unknown') . ')';
       elseif ($pn < 1 || $pn > 4) $b['bay_note'] = 'port number unreadable';
       else $b['bay'] = SYNOHW_DS_BAY_START[$b['pci']] + $pn;
     } elseif ($b['box'] === 'dx') {
       $pm = max(0, (int)$b['pmp']);
-      if ($pn < 1 || $pn > 4) $b['bay_note'] = 'port number unreadable';
+      if (!$dxKnown) $b['bay_note'] = 'expansion unit not identified, so its bay numbering is not known';
+      elseif ($pn < 1 || $pn > 4) $b['bay_note'] = 'port number unreadable';
       elseif ($pm > 2) $b['bay_note'] = 'port multiplier port ' . $pm . ' (beyond 3 per port multiplier)';
       else $b['bay'] = 3 * ($pn - 1) + $pm + 1;
     }
@@ -720,8 +724,10 @@ function synohw_render_baymap(array $s): string {
        . '<td>' . synohw_h($r['temp']) . '</td><td class="whitespace-normal"><svg width="12" height="12" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4" class="' . synohw_h($lc) . '"/></svg> '
        . synohw_h(preg_replace('/^LED /', '', $lt)) . ($r['fault'] !== '' ? ': <span class="orange-text">' . synohw_h($r['fault']) . '</span>' : '') . '</td></tr>';
   }
-  $n = ['ds' => 0, 'dx' => 0]; foreach ($rows as $r) if ($r['bay'] !== null) $n[$r['box']]++;
-  return $o . '</tbody></table></div><p class="grey-text whitespace-normal">' . synohw_h(synohw_box_name($s, 'ds') . ": {$n['ds']} of 12 bays populated; " . synohw_box_name($s, 'dx') . ": {$n['dx']} of 12. Empty bays are not listed.")
+  $n = ['ds' => 0, 'dx' => 0]; $u = ['ds' => 0, 'dx' => 0];   // disks with a bay number; disks of a unit that is not identified (no "of 12" for those)
+  foreach ($rows as $r) { if ($r['bay'] !== null) $n[$r['box']]++; elseif (strpos((string)$r['note'], 'unit not identified') !== false) $u[$r['box']]++; }
+  $cnt = fn($b, $first) => synohw_box_name($s, $b) . ': ' . ($u[$b] ? "{$u[$b]} disk(s) without a bay number (unit not identified)" : "{$n[$b]} of 12" . ($first ? ' bays populated' : ''));
+  return $o . '</tbody></table></div><p class="grey-text whitespace-normal">' . synohw_h($cnt('ds', true) . '; ' . $cnt('dx', false) . '. Empty bays are not listed.')
     . ' Temperatures from Unraid\'s cache (disks.ini, devs.ini): a disk in standby is never woken.</p>';
 }
 

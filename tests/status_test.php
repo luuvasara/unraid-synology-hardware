@@ -355,6 +355,27 @@ ok('25j unknown models: main unit not identified, DX517 (0x15) not drawn: plain 
    !$s['model']['main']['drawn'] && $s['model']['dx']['model'] === 'DX517' && !$s['model']['dx']['drawn'] && strpos($h['diagram'], 'Main unit: model not identified (not yet drawn)') !== false
    && strpos($h['diagram'], 'Synology DX517 (unique 0x15) (not yet drawn)') !== false && strpos($h['diagram'], 'synohw-bay') === false && strpos($h['diagram'], 'synohw-anim') === false
    && strpos($h['ov_ds'], 'Fan output') !== false && strpos($h['ov_dx'], 'Fan level') !== false && strpos($h['ov_dx'], 'DX517') !== false, substr($h['diagram'], 0, 300));
+// a bay number belongs to an identified unit
+$bn = fn($s) => json_encode(array_map(fn($b) => [$b['box'], $b['bay'], $b['bay_note']], $s['disk_box']));
+ok('bays (units not identified): no disk gets a bay number, each row names the unit that is not identified, the Bay map lists the disks without a number and counts no "of 12 bays" for such a unit',
+   !array_filter($s['disk_box'], fn($b) => $b['bay'] !== null) && strpos($s['disk_box']['sdb']['bay_note'], 'main unit not identified') === 0 && strpos($s['disk_box']['sde']['bay_note'], 'expansion unit not identified') === 0
+   && !array_filter(synohw_bay_rows($s), fn($r) => $r['bay'] !== null) && strpos($h['baymap'], 'main unit not identified') !== false && strpos($h['baymap'], ': 3 disk(s) without a bay number (unit not identified); ') !== false && strpos($h['baymap'], ': 2 disk(s) without a bay number (unit not identified). Empty') !== false
+   && strpos($h['baymap'], 'of 12') === false, $bn($s) . ' ' . substr(strip_tags($h['baymap']), -330));
+$bpu = json_decode((string)shell_exec('php -d display_errors=1 -r ' . escapeshellarg('$_SERVER["REQUEST_METHOD"]="POST"; $GLOBALS["synohw_path_override"]=json_decode(file_get_contents("' . "$root/ov-unknown.json" . '"),true); require "' . "$plug/include/bays.php" . '";') . ' 2>&1'), true);
+ok('bays.php (units not identified): no Main page badge for any disk', is_array($bpu) && $bpu['ok'] === true && count($bpu['bays']) === 0, json_encode($bpu));
+[$s, $h] = render('nodx');
+ok('bays (expansion driver not loaded): the main unit keeps its numbers (sdb = bay 5), a disk behind the expansion port gets none while that unit cannot be identified',
+   $s['disk_box']['sdb']['bay'] === 5 && $s['disk_box']['sde']['bay'] === null && strpos($s['disk_box']['sde']['bay_note'], 'expansion unit not identified') === 0, $bn($s));
+$ovb = json_decode(file_get_contents("$root/ov-normal.json"), true);
+$cpb = "$root/pci-copy"; shell_exec('rm -rf ' . escapeshellarg($cpb) . '; cp -rL ' . escapeshellarg($ovb['pcidev']) . ' ' . escapeshellarg($cpb));
+$devf = preg_match('#^(.*/0000:05:00\.0)/#', (string)realpath("{$ovb['sysblock']}/sdb/device"), $pm) ? $pm[1] . '/device' : '';
+$was = $devf !== '' ? (string)file_get_contents($devf) : '';
+if ($devf !== '') file_put_contents($devf, "0x9230\n");   // the controller at the bay address 05:00.0 is another chip; the unit as a whole still counts three 88SE9215 (the copy)
+$GLOBALS['synohw_path_override'] = array_merge($ovb, ['pcidev' => $cpb]);
+$s2 = synohw_collect(synohw_paths());
+if ($devf !== '') file_put_contents($devf, $was);
+ok('bays (identified DS2415+): a disk whose controller at a bay address is not an 88SE9215 gets no bay number; the DX1215 disks keep theirs',
+   trim($was) === '0x9215' && $s2['model']['main']['model'] === 'DS2415+' && $s2['disk_box']['sdb']['bay'] === null && strpos($s2['disk_box']['sdb']['bay_note'], 'not on a bay controller') === 0 && $s2['disk_box']['sde']['bay'] === 1, $bn($s2));
 [$s, $h] = render('nodx');
 ok('25j diagram (nodx): DX disks visible but no module: plain "Expansion unit: model unknown" picture, cable static', strpos($h['diagram'], 'Expansion unit: model unknown (not yet drawn)') !== false && strpos($h['diagram'], 'synohw-cable-up"') !== false && strpos($h['ov_dx'], 'Driver not loaded') !== false, '');
 [$s, $h] = render('stopped');
