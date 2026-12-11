@@ -269,9 +269,22 @@ def sc_restart():
     check("restart: results saved on the way out", len(flash_pair()[0]) == 1)
     check("restart: rc sweep status after the restart still says aborted, not running", "aborted" in rc("sweep", "status").stdout, rc("sweep", "status").stdout)
 
+def sc_start_hot():
+    m = start(d1=46); n = len(events)
+    r = rc("sweep", "start", "10 12"); time.sleep(0.8)
+    check("start hot: a disk already at 46 C -> aborted before the first step, rc!=0, reason names the disk",
+          r.returncode != 0 and st().get("state") == "aborted" and "ST4000-AAA111 at 46 C >= 46 C before the first step" in st().get("reason", ""), r.stdout + str(st()))
+    check("start hot: no plan duty was sent for the hot disk (only the table's V40)", "V10" not in vs(n) and "V12" not in vs(n) and set(vs(n)) <= {"V40"}, str(vs(n)))
+    m = start(cpu=65); n = len(events)
+    r = rc("sweep", "start", "10 12"); time.sleep(0.8)
+    check("start hot: CPU already at 65 C -> aborted before the first step, rc!=0",
+          r.returncode != 0 and st().get("state") == "aborted" and "CPU at 65 C >= 65 C before the first step" in st().get("reason", ""), r.stdout + str(st()))
+    check("start hot: no plan duty was sent for the hot CPU (only the table's V70)", "V10" not in vs(n) and "V12" not in vs(n) and set(vs(n)) <= {"V70"}, str(vs(n)))
+
 SC = {"settle": sc_settle, "maxhold": sc_maxhold, "disk-abort": sc_disk_abort, "cpu-abort": sc_cpu_abort, "byte-abort": sc_byte_abort,
       "unreadable": sc_unreadable, "start-unreadable": sc_start_unreadable, "reassert": sc_reassert, "badplan": sc_badplan,
-      "running": sc_running, "restart": sc_restart}
+      "running": sc_running, "restart": sc_restart,
+      "start-hot": sc_start_hot}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)

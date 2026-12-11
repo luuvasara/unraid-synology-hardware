@@ -577,7 +577,8 @@ sweep_mut no-disk-limit        disk-abort daemon 's/^if \[ -n "\$sw_hotv" \] \&\
 sweep_mut no-unreadable-abort  unreadable daemon 's/if \[ \$rd = 1 \]; then/if false; then/'
 sweep_mut no-early-advance     settle     daemon 's/= yes \]; then why=settled/= never ]; then why=settled/'
 sweep_mut plan-below-10-ok     badplan    rc     's/\^\[1-9\]\[0-9\]\$/^[0-9]+$/'
-[ $msw_ok = $msw_n ] && ok "sweep mutation check: $msw_ok/$msw_n broken copies (unknown-byte abort, disk limit, unreadable abort, early advance, plan floor) fail their scenario" || bad "sweep mutations: only $msw_ok/$msw_n caught"
+sweep_mut no-limit-before-step-1 start-hot daemon 's/^  if \[ "\$sw_cpu" -ge "\$SWEEP_CPU_ABORT" \]; then sweep_finish aborted "CPU at \$sw_cpu C >= \$SWEEP_CPU_ABORT C before the first step"; return 0; fi$/  :/;s/^    sweep_finish aborted "disk \$sw_hotkey at \$sw_hotv C >= \$SWEEP_DISK_ABORT C before the first step"; return 0; fi$/    :; fi/'
+[ $msw_ok = $msw_n ] && ok "sweep mutation check: $msw_ok/$msw_n broken copies (unknown-byte abort, disk limit, unreadable abort, early advance, plan floor, limits before the first step) fail their scenario" || bad "sweep mutations: only $msw_ok/$msw_n caught"
 
 # --- DX1215 fan policy + DS fan modes (2026.10.25h): fake /sys/kernel/synology_dx + pty MCU (tests/dx_pty_test.py) ---
 find "$T" -name __pycache__ -prune -exec rm -rf {} +

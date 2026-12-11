@@ -485,6 +485,10 @@ sweep_begin() {
   synohw_log "SWEEP started: plan ${sw_plan[*]} (hold ${SWEEP_MIN_HOLD}-${sw_maxhold} s, sample ${SWEEP_SAMPLE} s)"
   sweep_state
   if ! sweep_read; then sweep_finish aborted "temperature source unreadable before the first step: $sw_bad"; return 0; fi
+  # 2026.12.11c: the limits hold before the first plan duty too, not only from the first sample on
+  if [ -n "$sw_hotv" ] && [ "$sw_hotv" -ge "$SWEEP_DISK_ABORT" ]; then
+    sweep_finish aborted "disk $sw_hotkey at $sw_hotv C >= $SWEEP_DISK_ABORT C before the first step"; return 0; fi
+  if [ "$sw_cpu" -ge "$SWEEP_CPU_ABORT" ]; then sweep_finish aborted "CPU at $sw_cpu C >= $SWEEP_CPU_ABORT C before the first step"; return 0; fi
   hdr=epoch,step,duty,cpu_max
   for key in "${sw_corecols[@]}"; do hdr+=,core:$key; done
   for key in "${sw_diskcols[@]}"; do hdr+=,disk:$key; done
