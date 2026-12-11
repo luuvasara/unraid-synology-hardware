@@ -541,8 +541,6 @@ inv_checks() {  # inv_checks <inventory script> [quiet]: 0 = all pass
   grep -qx 'bvdt=ok' "$F" && grep -qx 'bios=M.211' "$F" && grep -qx 'bios_board=MohonPeak' "$F" && grep -qx 'bios_extra=05.04.12' "$F" && grep -qx 'usb_enum_errors=1' "$F" \
     && grep -q '^usb_err=.*device descriptor read/64, error -71$' "$F" && grep -q '^rtc_clock=.*setting system clock to 2026-10-25T15:46:09 UTC' "$F" && grep -qx 'igb_ports=0' "$F" \
     && say "PASS inventory 26b: firmware.txt has the BVDT BIOS M.211 (MohonPeak, 05.04.12), 1 USB enumeration error with its line, the RTC clock line, igb count" || { say "FAIL inventory firmware.txt [$(tr '\n' ' ' <"$F" 2>/dev/null)]"; e=1; }
-  mkdir "$D/run/inventory/.lock"; : >"$D/calls"; inv_run "$D" "$s"
-  [ ! -s "$D/calls" ] && say "PASS inventory: a fresh lock (another run busy) -> no command at all" || { say "FAIL inventory ran despite the lock"; e=1; }
   return $e
 }
 nx=$(find "$S" -name 'synohw-*' ! -name synohw-lib.sh ! -perm -u+x); [ -z "$nx" ] && ok "every scripts/synohw-* except the library is executable in the source tree (the daemon checks -x)" || bad "not executable: $nx"
@@ -552,6 +550,7 @@ for m in 's/if \[ "\$r" = .\*. \]; then n_skip=\$((n_skip + 1)); continue; fi/:/
   sed "$m" "$S/synohw-inventory" >"$MU2/x"; cmp -s "$S/synohw-inventory" "$MU2/x" && { bad "inventory mutation did not apply: $m"; continue; }
   cp "$S/synohw-lib.sh" "$MU2/"; inv_checks "$MU2/x" quiet && bad "inventory mutation survived: $m" || inv_mut=$((inv_mut + 1))
 done
+bash "$T/inventory-run-test.sh" "$S" && ok "inventory runs beside each other and with a hung collector" || bad "inventory-run-test.sh"
 [ "$inv_mut" = 3 ] && ok "inventory: 3 mutations (standby disks queried, no -n standby, bond/bridge queried) each caught"
 
 # --- daemon + rc + K hook against a pty "MCU" (python harness) ---

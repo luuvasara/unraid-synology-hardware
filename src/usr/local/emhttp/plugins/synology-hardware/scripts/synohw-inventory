@@ -13,22 +13,22 @@
 #                     read, no link renegotiation.
 #   firmware.txt      (2026.10.26b) key=value: bvdt, bios, bios_board, bios_extra, usb_enum_errors, usb_err (lines), rtc_clock, igb_ports, at
 #   at                epoch of the last complete run, duration, counts.
-# One run at a time (mkdir lock, stale after 300 s). Every smartctl call has a 30 s timeout.
+# One run at a time: the script runs under flock(1) on $INV/.lock.f (2026.12.11c; before that a lock directory that counted as
+# stale after 300 s, which a longer run lost while it was still working). flock -o closes the lock descriptor before it starts
+# the script, so only flock itself holds the lock: it is free the moment the run ends, however it ends, and no command the run
+# started can keep it. Every smartctl call has a 30 s time limit, 5 s later it is killed (a hung one would otherwise stay).
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$HERE/synohw-lib.sh"
 INV=$SYNOHW_RUN/inventory
 SMARTCTL=${SYNOHW_SMARTCTL:-smartctl}
 ETHTOOL=${SYNOHW_ETHTOOL:-ethtool}
 SYSNET=${SYNOHW_SYSNET:-/sys/class/net}
+SMART_TO=${SYNOHW_SMART_TIMEOUT:-30}
 mkdir -p "$INV" || exit 1
-LOCK=$INV/.lock
-if ! mkdir "$LOCK" 2>/dev/null; then
-  age=$(( EPOCHSECONDS - $(stat -c %Y "$LOCK" 2>/dev/null || echo "$EPOCHSECONDS") ))
-  [ "$age" -lt 300 ] && exit 0                      # another run is busy
-  synohw_log "inventory: removing a stale lock (${age} s old)"
-  rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null || exit 0
+if [ "${SYNOHW_INV_LOCKED:-}" != 1 ]; then           # another run is busy: exit 0 without doing anything
+  SYNOHW_INV_LOCKED=1 exec flock -n -o -E 0 "$INV/.lock.f" bash "${BASH_SOURCE[0]}" "$@"
 fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+rmdir "$INV/.lock" 2>/dev/null                       # the lock directory of 2026.12.11b and older
 t0=$EPOCHSECONDS; n_smart=0; n_skip=0; n_nic=0
 keep=" "
 if list=$(synohw_disk_list); then
@@ -37,7 +37,7 @@ if list=$(synohw_disk_list); then
     [[ $dev =~ ^[a-z0-9]{1,16}$ ]] || continue
     if [ "$r" = '*' ]; then n_skip=$((n_skip + 1)); continue; fi   # Unraid says standby: never touched
     keep+="smart-$dev.txt "
-    out=$(timeout 30 "$SMARTCTL" -n standby -i -H -A -l error -l sataphy "/dev/$dev" 2>&1); rc=$?
+    out=$(timeout -k 5 "$SMART_TO" "$SMARTCTL" -n standby -i -H -A -l error -l sataphy "/dev/$dev" 2>&1); rc=$?
     { echo "# synohw dev=$dev key=$key id=$id at=$EPOCHSECONDS rc=$rc"; printf '%s\n' "$out"; } >"$INV/smart-$dev.txt.tmp" \
       && mv -f "$INV/smart-$dev.txt.tmp" "$INV/smart-$dev.txt"
     n_smart=$((n_smart + 1))
@@ -50,7 +50,7 @@ done
 for d in "$SYSNET"/*; do
   [ -e "$d/device" ] || continue                     # physical ports only (eth0..3), not bond0/br0/veth
   nic=${d##*/}; [[ $nic =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || continue
-  out=$(timeout 10 "$ETHTOOL" "$nic" 2>&1); rc=$?
+  out=$(timeout -k 5 10 "$ETHTOOL" "$nic" 2>&1); rc=$?
   { echo "# synohw nic=$nic at=$EPOCHSECONDS rc=$rc"; printf '%s\n' "$out"; } >"$INV/ethtool-$nic.txt.tmp" && mv -f "$INV/ethtool-$nic.txt.tmp" "$INV/ethtool-$nic.txt"
   n_nic=$((n_nic + 1))
 done
@@ -67,7 +67,7 @@ fw_clean() { tr -cd 'A-Za-z0-9 ._:/()+,=#-' | cut -c1-200; }
     else echo "bvdt=nomark"; fi
   elif [ -e "$UEFI1" ]; then echo "bvdt=unreadable"
   else echo "bvdt=absent"; fi
-  dm=$(timeout 10 "$DMESG" 2>/dev/null)
+  dm=$(timeout -k 5 10 "$DMESG" 2>/dev/null)
   echo "usb_enum_errors=$(grep -ciE 'device descriptor read/64, error|unable to enumerate USB device' <<<"$dm")"
   grep -iE 'device descriptor read/64, error|unable to enumerate USB device' <<<"$dm" | head -5 | while IFS= read -r l; do echo "usb_err=$(fw_clean <<<"$l")"; done
   l=$(grep -m1 -E 'rtc_cmos .*setting system clock to' <<<"$dm"); [ -n "$l" ] && echo "rtc_clock=$(fw_clean <<<"$l")"
