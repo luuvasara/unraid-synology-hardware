@@ -177,5 +177,19 @@ check('history: a first load that fails is asked again after 30 s', function () 
   return (early === 1 && T.loads().length === 2 && T.loads()[1].data.range === 86400) || { requestsBefore30s: early, requests: T.loads().length };
 });
 
+/* ---- a reply that never comes ---- */
+check('live poll: the request has a time limit, and when it runs out the page says so and the next poll is set (a reply that never comes cannot stop the updates)', function () {
+  const T = page(); T.answer(T.loads()[0], whole(86400, [-100, -50]));
+  T.tick(); const poll = T.polls()[0], limit = poll.opts.timeout;
+  if (!(limit >= 5000 && limit <= 60000)) return 'the poll is sent without a time limit: ' + JSON.stringify(poll.opts);
+  T.fails(poll, 0, 'timeout'); const said = T.live; T.tick();
+  return (/timeout/.test(said) && T.polls().length === 2 && String(poll.opts.type || poll.opts.method).toUpperCase() === 'POST' && poll.data.blocks === 'temps')
+    || { said: said, polls: T.polls().length, sentAs: poll.opts.type, data: poll.data };
+});
+check('history: the request for a range has a time limit too (the polls wait for it)', function () {
+  const T = page(), o = T.loads()[0].opts;
+  return (o.timeout >= 5000 && o.timeout <= 120000 && String(o.type || o.method).toUpperCase() === 'POST') || 'sent without a time limit: ' + JSON.stringify(o);
+});
+
 console.log('charts_test: ' + passes + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);

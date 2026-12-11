@@ -430,7 +430,7 @@
     var want = S.range, id = ++S.loadId;
     S.loading = true;
     msg('Loading the last ' + RANGES[want] + ' of history ...', 'grey-text');
-    $.post(URL_, { action: 'history', range: want }).done(function (r) {
+    $.ajax({ type: 'POST', url: URL_, data: { action: 'history', range: want }, timeout: 30000 }).done(function (r) {   // the polls ask for no samples while this is open
       if (id !== S.loadId) return;   // a newer request is out: its answer is the one to show
       if (!r || !r.ok || !r.hist) { S.failAt = Date.now(); msg('History request failed: ' + ((r && r.error) || 'unexpected reply') + '; retrying every 30 s.', 'red-text'); return; }
       S.meta = r.meta; S.hist = r.hist; S.histRange = want; rebuild();

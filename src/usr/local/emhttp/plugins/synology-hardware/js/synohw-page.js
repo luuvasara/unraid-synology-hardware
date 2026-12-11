@@ -2,11 +2,11 @@
  * Every 5 s one POST to include/status.php (Unraid's $.ajaxPrefilter adds the csrf_token) asks only for the live blocks of the
  * visible tab ([data-synohw-block] elements that are rendered: a hidden tab's panel is display:none, MainContentTabbed.php),
  * plus the graph rows when the History tab is visible (SynoHWCharts.pollParams). The next poll starts only after the previous
- * one ended. A tab click polls at once. A block is not replaced while the keyboard focus is inside it (the diagram's bays),
+ * one ended; one without a reply after 20 s counts as failed (2026.12.11c). A tab click polls at once. A block is not replaced while the keyboard focus is inside it (the diagram's bays),
  * nor when its HTML did not change. The Hardware section refreshes every 60 s while visible (action=hardware). */
 (function (window, $) {
   'use strict';
-  var URL_ = '/plugins/synology-hardware/include/status.php', EVERY = 5000, HW_EVERY = 60000;
+  var URL_ = '/plugins/synology-hardware/include/status.php', EVERY = 5000, HW_EVERY = 60000, WAIT = 20000;
   var boot, last, timer = null, busy = false, seen = {}, hwAt = Date.now(), hwLast;
 
   function visible(e) { return !!(e && e.offsetParent !== null); }
@@ -31,7 +31,7 @@
     if (!b.length && p.range === undefined && p.sweep_since === undefined) { schedule(); return; }   // nothing live on this tab
     p.blocks = b.join(',');
     busy = true;
-    $.post(URL_, p).done(function (r) {
+    $.ajax({ type: 'POST', url: URL_, data: p, timeout: WAIT }).done(function (r) {   // $.post with a time limit: the next poll waits for this one to end
       if (r && r.ok && r.html) {
         $.each(r.html, function (k, v) {
           if (seen[k] === v) return;
