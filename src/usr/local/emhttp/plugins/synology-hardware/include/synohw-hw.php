@@ -141,11 +141,19 @@ function synohw_smart_parse(string $text): array {
   return $s;
 }
 
+/* 2026.12.11c: smart-<sdX>.txt is named by a device name that the next drive in that place gets too, so a copy counts only when
+ * the id in its header is the drive's id now (no id on either side: nothing to compare, the copy is used as before) */
+function synohw_smart_same(string $cached, string $now): bool {
+  return $cached === $now || in_array($cached, ['', '-'], true) || in_array($now, ['', '-'], true);
+}
+
 function synohw_hw_smart(array $p): array {
   $inv = "{$p['run']}/inventory"; $out = [];
+  $cur = array_column(synohw_disks($p)['list'], 'id', 'device');
   foreach (glob("$inv/smart-*.txt") ?: [] as $f) {
     if (!preg_match('/^smart-([a-z0-9]{1,16})\.txt$/', basename($f), $m)) continue;
-    $out[$m[1]] = synohw_smart_parse(implode("\n", synohw_tail_lines($f, 65536)));
+    $sm = synohw_smart_parse(implode("\n", synohw_tail_lines($f, 65536)));
+    if (synohw_smart_same($sm['id'], (string)($cur[$m[1]] ?? ''))) $out[$m[1]] = $sm;   // else: read from another drive, shown as "not read yet"
   }
   return ['at' => synohw_kv("$inv/at") ?? [], 'disks' => $out];
 }

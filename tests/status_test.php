@@ -441,8 +441,8 @@ $mkI = function (string $rev, string $dev = '0x1f0c', string $model = '77', stri
   $pf("$I/cpuinfo", "processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: $model\nmodel name\t: Intel(R) Atom(TM) CPU  C2538  @ 2.40GHz\nstepping\t: 8\nmicrocode\t: $mc\n");
   $pf("$I/cpu/cpu0/microcode/version", "$mc\n"); $pf("$I/rtc", "rtc_time\t: 10:00:00\nbatt_status\t: $batt\n");
   $pf("$I/run/inventory/firmware.txt", "bvdt=ok\nbios=M.211\nbios_board=MohonPeak\nbios_extra=05.04.12\nusb_enum_errors=0\nigb_ports=4\nat=1\n");
-  $pf("$I/run/inventory/smart-sdb.txt", "# synohw dev=sdb key=parity id=x at=1 rc=0\nDevice Model:     ST1000DM003-9YN162\nFirmware Version: CC46\n==> WARNING: A firmware update for this drive is available,\nsee the following Seagate web pages:\nhttp://knowledge.seagate.com/articles/en_US/FAQ/223651en\n\n");
-  $pf("$I/run/inventory/smart-sdc.txt", "# synohw dev=sdc key=disk1 id=x at=1 rc=0\nDevice Model:     WDC WD1003FZEX-00MK2A0\nFirmware Version: 01.01A01\n");
+  $pf("$I/run/inventory/smart-sdb.txt", "# synohw dev=sdb key=parity id=- at=1 rc=0\nDevice Model:     ST1000DM003-9YN162\nFirmware Version: CC46\n==> WARNING: A firmware update for this drive is available,\nsee the following Seagate web pages:\nhttp://knowledge.seagate.com/articles/en_US/FAQ/223651en\n\n");
+  $pf("$I/run/inventory/smart-sdc.txt", "# synohw dev=sdc key=disk1 id=- at=1 rc=0\nDevice Model:     WDC WD1003FZEX-00MK2A0\nFirmware Version: 01.01A01\n");
   return array_merge($ovn, ['pcidev' => "$I/pci", 'cpuinfo' => "$I/cpuinfo", 'cpusys' => "$I/cpu", 'rtc' => "$I/rtc", 'run' => "$I/run"]);
 };
 $iss = function (array $ov, array $cfg = []) { $GLOBALS['synohw_path_override'] = $ov; $x = synohw_issues_collect(synohw_paths(), $cfg); return [synohw_issue_rows($x), synohw_fw_rows($x), $x]; };
@@ -504,6 +504,19 @@ ok('dx standby: diagram draws the DX fans not spinning with "off (standby)", POW
 ok('dx on (normal): not standby, green verdict, no "switched off" text anywhere', synohw_dx_standby($s) === false && synohw_dx_verdict($s)[0] === 'green' && strpos($h['ov_dx'] . $h['dx'] . $h['dx_driver'] . $h['health'] . $h['diagram'], 'switched off') === false, $h['ov_dx']);
 [$s, $h] = render('nodx');
 ok('no driver: never called standby', synohw_dx_standby($s) === false && strpos($h['ov_dx'] . $h['dx'], 'standby)') === false, $h['ov_dx']);
+
+// 2026.12.11c: a SMART cache copy read from another drive (same sdX, another id) is not shown as this drive's
+$ovs = $mkI('0x02'); $ovs2 = array_merge($ovn, ['run' => $ovs['run']]); $GLOBALS['synohw_path_override'] = $ovs2; $ps = synohw_paths();
+$cid = array_column(synohw_disks($ps)['list'], 'id', 'device');
+$smf = fn($dev, $id, $model) => "# synohw dev=$dev key=k id=$id at=" . ($ps['now'] - 60) . " rc=0\nDevice Model:     $model\nFirmware Version: FW9\nSMART overall-health self-assessment test result: PASSED\n";
+$pf("{$ovs['run']}/inventory/smart-sdb.txt", $smf('sdb', 'OTHER_DRIVE-0001', 'OLDMODEL-A'));
+$pf("{$ovs['run']}/inventory/smart-sdc.txt", $smf('sdc', $cid['sdc'], 'SAMEMODEL-B'));
+$hc = synohw_hw_collect($ps); $hh = synohw_render_hw($hc); [, $fr3] = $iss($ovs);
+ok('SMART cache of another drive: a copy whose id is not that of the drive that is sdb now is not shown (no model, health or firmware of the old drive, "not checked yet" in the firmware list); the copy of the drive itself is',
+   $cid['sdb'] !== '-' && !isset($hc['smart']['disks']['sdb']) && isset($hc['smart']['disks']['sdc']) && strpos($hh, 'OLDMODEL-A') === false && strpos($hh, 'SAMEMODEL-B') !== false
+   && ($find($fr3, 'Disk sdb')[2] ?? '') === 'not checked yet' && strpos($find($fr3, 'Disk sdc')[2] ?? '', 'SAMEMODEL-B') === 0, json_encode([array_keys($hc['smart']['disks']), $find($fr3, 'Disk sdb'), $find($fr3, 'Disk sdc')]));
+$pf("{$ovs['run']}/inventory/smart-sdb.txt", $smf('sdb', '-', 'NOIDMODEL-C')); $hc = synohw_hw_collect($ps); [, $fr3] = $iss($ovs);
+ok('SMART cache: a copy written without an id cannot be compared and is used as before', isset($hc['smart']['disks']['sdb']) && strpos($find($fr3, 'Disk sdb')[2] ?? '', 'NOIDMODEL-C') === 0, json_encode([array_keys($hc['smart']['disks']), $find($fr3, 'Disk sdb')]));
 
 // 2026.12.11c: the history of a place whose drive was replaced (run/history.ids from the daemon)
 $ovh = json_decode(file_get_contents("$root/ov-normal.json"), true);

@@ -38,11 +38,12 @@ function synohw_cpu_sig(string $cpuinfo): array {
   return ['sig' => $sig, 'name' => $name, 'c2000' => $fam === 6 && $mod === 0x4d];
 }
 
-/* firmware/disk facts per disk from the inventory cache: model, firmware, drivedb warning lines; null = not in the cache */
-function synohw_disk_fw(string $inv, string $dev): ?array {
+/* firmware/disk facts per disk from the inventory cache: model, firmware, drivedb warning lines; null = not in the cache, or the copy there was read from another drive ($id = the drive's id now) */
+function synohw_disk_fw(string $inv, string $dev, string $id = ''): ?array {
   $f = "$inv/smart-$dev.txt";
   if (!preg_match('/^[a-z0-9]{1,16}$/', $dev) || !is_file($f)) return null;
   $t = (string)@file_get_contents($f, false, null, 0, 262144);
+  if (!synohw_smart_same(preg_match('/^# synohw dev=\S+ key=\S* id=(\S*) at=\d+ rc=\d+$/m', $t, $m) ? $m[1] : '', $id)) return null;
   $rc = preg_match('/^# synohw .* at=(\d+) rc=(\d+)/m', $t, $m) ? [(int)$m[1], (int)$m[2]] : [0, -1];
   $model = preg_match('/^(?:Device Model|Model Number|Product):\s*(.+)$/m', $t, $m) ? trim($m[1]) : '';
   $fw = preg_match('/^(?:Firmware Version|Revision):\s*(.+)$/m', $t, $m) ? trim($m[1]) : '';
@@ -151,7 +152,7 @@ function synohw_fw_rows(array $x): array {
   if ($pm) $r[] = ['DX1215 port multipliers (88SM9705)', 'info', $e(implode(', ', $pm)), $e('Display only: Synology updates expansion-unit firmware for some SAS models only; the DX1215 is SATA.')];
   // disks
   foreach ($x['disks'] as $d) {
-    $f = synohw_disk_fw($x['inv'], $d['device']);
+    $f = synohw_disk_fw($x['inv'], $d['device'], $d['id']);
     $lab = 'Disk ' . $d['device'] . ' (' . $d['slot'] . ')';
     if ($d['standby'] && (!$f || $f['model'] === '')) { $r[] = [$lab, 'na', 'not checked', $e('In standby: never woken for this. Checked when Unraid reports it awake (smartctl -i -n standby, every 10 min).')]; continue; }
     if (!$f || $f['model'] === '') { $r[] = [$lab, 'na', 'not checked yet', $e('No smartctl -i copy in the inventory yet (the daemon refreshes it every 10 min for awake disks).')]; continue; }
