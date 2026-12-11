@@ -250,6 +250,8 @@ for sc in normal stopped notty crashed hot measured graphs nodx dxalarm unknown 
 php -d error_reporting=-1 "$T/status_test.php" "$P" "$FX" && ok "status page tests" || bad "status page tests"
 # 2026.10.26b: hardware report anonymiser (planted values), report endpoint, the collector on this machine
 mkdir -p "$SCRATCH/rep"; SYNOHW_UEFI1_FIXTURE=$T/fixtures/uefi1-ds2415p.bin php -d error_reporting=-1 "$T/report_test.php" "$P" "$SCRATCH/rep" && ok "report tests" || bad "report tests"
+# the report says when its collector failed or timed out
+bash "$T/report-status-test.sh" && ok "report: collector exit status" || bad "report collector exit status"
 for f in "$P"/SynologyHW*.page "$P"/include/*.php; do php -l "$f" >/dev/null 2>&1 || bad "php -l $f"; done
 ok "php -l: the 7 page files, status.php, synohw-status.php, synohw-hw.php, synohw-view.php, synohw-page.php"
 # graphs (2026.10.25f): the page script parses; the vendored uPlot is the exact npm 1.6.32 build with its MIT licence; the page loads

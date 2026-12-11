@@ -26,7 +26,12 @@ try {
   if (($_POST['action'] ?? '') !== 'collect') { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'unknown action']); exit; }
   $p = synohw_paths();
   $script = dirname(__DIR__) . '/scripts/synohw-report';
-  $raw = (string)shell_exec('timeout 90 /bin/bash ' . escapeshellarg($script) . ' 2>&1');
+  // the collector's exit status: a run stopped by the timeout (124) or one that failed gives a partial report, and the
+  // report must say so; with shell_exec() both looked like a complete one
+  $out = []; $rc = 0;
+  exec('timeout 90 /bin/bash ' . escapeshellarg($script) . ' 2>&1', $out, $rc);
+  $raw = implode("\n", $out) . "\n";
+  if ($rc !== 0) $raw .= "\n### collector incomplete: " . ($rc === 124 ? 'stopped after 90 s (timeout)' : "exit status $rc") . "; sections above may be missing\n";
   $s = synohw_collect($p);
   $raw .= synohw_report_plugin_view($s);
   [$text, $n] = synohw_anonymise($raw, synohw_anon_known($p));
