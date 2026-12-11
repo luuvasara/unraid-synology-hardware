@@ -1,7 +1,8 @@
 /* synohw-report.js - Report tab (synology-hardware 2026.10.26b). Written: 2026-10-26.
  * Collect: one POST to include/report.php (Unraid's $.ajaxPrefilter adds the csrf_token). Copy: Clipboard API, else select + execCommand.
  * Download: a Blob, saved by the browser. Open GitHub issue: a new tab on the issue form with title and body (form field id "body") in
- * the URL; a report too long for a URL opens the form with a note and downloads the file to attach. Nothing is sent from the NAS. */
+ * the URL; a report too long for a URL opens the form with a note and downloads the file to attach (in the form's "Report file" field:
+ * the "body" field is shown as text and takes no files). Nothing is sent from the NAS. */
 (function (window, document, $) {
   'use strict';
   var URL_ = '/plugins/synology-hardware/include/report.php';
@@ -33,7 +34,7 @@
     var body = rep.text;   // the form's "body" field renders as a code block itself (render: text)
     var u = ISSUE + '?template=hardware-report.yml&title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body);
     if (u.length > MAX_URL) {
-      var note = 'The report (' + rep.text.length + ' characters) is too long for a link. It was downloaded as ' + fname() + ': please attach that file here (drag it into this box).';
+      var note = 'The report (' + rep.text.length + ' characters) is too long for a link. It was downloaded as ' + fname() + ': please attach that file in the "Report file" field below (drag it into that box).';
       u = ISSUE + '?template=hardware-report.yml&title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(note);
       download();
       say('orange-text', 'Too long for a link: the form opens with a note, and the report was downloaded to attach.');

@@ -557,6 +557,9 @@ done
 bash "$T/inventory-run-test.sh" "$S" && ok "inventory runs beside each other and with a hung collector" || bad "inventory-run-test.sh"
 [ "$inv_mut" = 3 ] && ok "inventory: 3 mutations (standby disks queried, no -n standby, bond/bridge queried) each caught"
 
+# 2026.12.11c: the issue form and the Report tab's note about a report that is too long for a link name the same field, one that takes files
+python3 -I "$T/issue_form_test.py" "$T/.." && ok "issue form and the Report tab's note agree (issue_form_test.py)" || bad "issue form and the Report tab's note (issue_form_test.py)"
+
 # --- daemon + rc + K hook against a pty "MCU" (python harness) ---
 python3 -I "$T/mcu_pty_test.py" && ok "pty harness" || bad "pty harness"
 

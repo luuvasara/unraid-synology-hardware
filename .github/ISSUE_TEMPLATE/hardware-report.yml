@@ -26,7 +26,12 @@ body:
     id: body
     attributes:
       label: Hardware report
-      description: Filled in by the plugin. If the report was too long for a link, attach the downloaded synology-hardware-report-*.txt here instead.
+      description: Filled in by the plugin. If the report was too long for a link, this holds a note and the file goes into the next field.
       render: text
     validations:
       required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Report file
+      description: Leave empty unless the report was too long for a link. In that case drag the downloaded synology-hardware-report-*.txt into this box.
