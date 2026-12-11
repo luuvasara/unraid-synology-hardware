@@ -586,7 +586,8 @@ sweep_mut queued-plan-survives-stop stop-queued daemon 's/^    \[ -e "\$SW_REQ" 
 sweep_mut stop-ignores-queued-plan stop-queued rc 's/ || \[ -e "\$RUN\/sweep.request" \] || { echo "synology-hardware: no sweep running"/ || { echo "synology-hardware: no sweep running"/'
 sweep_mut bytes-read-again        bytes      daemon '/^sweep_bytes() {$/,/^}$/s/^  done$/  done; sweep_bytes_close/'
 sweep_mut bytes-kept-after-sweep  bytes      daemon 's/^  rm -f "\$SW_ACTIVE" "\$SW_BYTES" "\$SW_BYTES.rd"; sweep_bytes_close$/  rm -f "$SW_ACTIVE"; sweep_bytes_close/'
-[ $msw_ok = $msw_n ] && ok "sweep mutation check: $msw_ok/$msw_n broken copies (unknown-byte abort, disk limit, unreadable abort, early advance, plan floor, limits before the first step, disk added during the sweep, stop of a queued plan, in the daemon and in the command, byte buffer read twice, byte buffer left behind) fail their scenario" || bad "sweep mutations: only $msw_ok/$msw_n caught"
+sweep_mut restart-does-not-start restart    rc     's/^  restart)  stop_daemon; sleep 1; start_daemon ;;$/  restart)  stop_daemon ;;/'
+[ $msw_ok = $msw_n ] && ok "sweep mutation check: $msw_ok/$msw_n broken copies (unknown-byte abort, disk limit, unreadable abort, early advance, plan floor, limits before the first step, disk added during the sweep, stop of a queued plan, in the daemon and in the command, byte buffer read twice, byte buffer left behind, a restart that only stops) fail their scenario" || bad "sweep mutations: only $msw_ok/$msw_n caught"
 
 # --- DX1215 fan policy + DS fan modes (2026.10.25h): fake /sys/kernel/synology_dx + pty MCU (tests/dx_pty_test.py) ---
 find "$T" -name __pycache__ -prune -exec rm -rf {} +

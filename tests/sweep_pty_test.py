@@ -261,11 +261,15 @@ def sc_running():
 def sc_restart():
     m = start()
     rc("sweep", "start", "30 25"); wait_for(lambda: "V30" in vs(m), 5); n = len(events)
-    rc("restart")
+    r = rc("restart")
+    def after_t(): tk = toks(n); return tk[tk.index("t") + 1:] if "t" in tk else []
+    up = wait_for(lambda: "u" in after_t() and "V20" in after_t(), 8); s = rc("status")
+    check("restart: the command succeeds, the daemon runs again (rc status 0) and its start-up sequence (u ... V20) follows the stop's t",
+          r.returncode == 0 and s.returncode == 0 and up, str((r.returncode, s.returncode, toks(n))))
     time.sleep(1.5)
     check("restart: the sweep ended with the daemon (aborted, reason says daemon stopped), not resumed",
           st().get("state") == "aborted" and "daemon stopped" in st().get("reason", ""), str(st()))
-    check("restart: stop sequence V99 t, then the normal startup, no plan duty after it",
+    check("restart: stop sequence V99 t, no plan duty after it",
           "V99" in vs(n) and "t" in toks(n) and "V30" not in vs(n) and "V25" not in vs(n), str(toks(n)))
     check("restart: results saved on the way out", len(flash_pair()[0]) == 1)
     check("restart: rc sweep status after the restart still says aborted, not running", "aborted" in rc("sweep", "status").stdout, rc("sweep", "status").stdout)
