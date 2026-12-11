@@ -16,7 +16,8 @@ echo "slow $*" >>"$INVT/calls"; echo $$ >>"$INVT/slowpids"
 [ -n "$INV_IGNORE_TERM" ] && trap '' TERM
 exec sleep "${INV_SLEEP:-2}"
 ST
-printf '#!/bin/bash\nexit 0\n' >"$D/bin/quiet"; chmod +x "$D/bin/"*
+printf '#!/bin/bash\nexit 0\n' >"$D/bin/quiet"
+printf '#!/bin/bash\nwhile [ $# -gt 1 ]; do shift; done\necho "$1" >>"$SYNOHW_TEST_SYSLOG"\n' >"$D/bin/logger"; chmod +x "$D/bin/"*; PATH=$D/bin:$PATH   # syslog lines land in a file
 run() { INVT=$D SYNOHW_RUN=$D/run SYNOHW_DISKS_INI=$D/disks.ini SYNOHW_DEVS_INI=$D/nodevs.ini SYNOHW_SYSBLOCK=$D/sys/block SYNOHW_SYSNET=$D/net \
         SYNOHW_SMARTCTL=${INV_SMART:-$D/bin/smartctl} SYNOHW_ETHTOOL=$D/bin/quiet SYNOHW_UEFI1=$D/nouefi SYNOHW_DMESG=$D/bin/quiet SYNOHW_TEST_SYSLOG=$D/syslog bash "$s"; }
 killrun() {   # SIGKILL the run (the script and whatever holds its lock), not the collectors it started
@@ -60,4 +61,10 @@ mv "$D/disks.ini" "$D/disks.away"; run
 mv "$D/disks.away" "$D/disks.ini"; run
 [ -s "$D/run/inventory/smart-sdb.txt" ] && [ ! -e "$D/run/inventory/smart-sdz.txt" ] && pass "with the list readable again the file of a vanished disk is removed" \
   || fail "the file of a vanished disk was not removed [left: $(cd "$D/run/inventory" && echo smart-*)]"
+
+# 5. a box without flock: the run still does its work and says that it is not protected
+rm -rf "$D/run/inventory"; : >"$D/calls"; : >"$D/syslog"; SYNOHW_FLOCK=$D/bin/absent run
+[ "$(grep -c '/dev/sd' "$D/calls")" = 2 ] && [ -s "$D/run/inventory/at" ] && grep -q 'flock not found' "$D/syslog" \
+  && pass "without flock the run still reads both disks and says in the syslog that it is not protected" \
+  || fail "without flock the run does not work or does not say so [disks read: $(grep -c '/dev/sd' "$D/calls") of 2, syslog: $(tr '\n' ';' <"$D/syslog")]"
 exit $e

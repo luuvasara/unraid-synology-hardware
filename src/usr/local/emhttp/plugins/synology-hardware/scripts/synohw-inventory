@@ -25,8 +25,12 @@ ETHTOOL=${SYNOHW_ETHTOOL:-ethtool}
 SYSNET=${SYNOHW_SYSNET:-/sys/class/net}
 SMART_TO=${SYNOHW_SMART_TIMEOUT:-30}
 mkdir -p "$INV" || exit 1
+FLOCK=${SYNOHW_FLOCK:-flock}
 if [ "${SYNOHW_INV_LOCKED:-}" != 1 ]; then           # another run is busy: exit 0 without doing anything
-  SYNOHW_INV_LOCKED=1 exec flock -n -o -E 0 "$INV/.lock.f" bash "${BASH_SOURCE[0]}" "$@"
+  if command -v "$FLOCK" >/dev/null 2>&1; then
+    SYNOHW_INV_LOCKED=1 exec "$FLOCK" -n -o -E 0 "$INV/.lock.f" bash "${BASH_SOURCE[0]}" "$@"
+  fi
+  synohw_log "inventory: flock not found, this run is not protected against a second one beside it"
 fi
 rmdir "$INV/.lock" 2>/dev/null                       # the lock directory of 2026.12.11b and older
 t0=$EPOCHSECONDS; n_smart=0; n_skip=0; n_nic=0
