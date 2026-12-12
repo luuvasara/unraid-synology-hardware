@@ -2,6 +2,23 @@
 
 Copied by the build from the <CHANGES> block of synology-hardware.plg; edit the .plg, not this file.
 
+## 2026.12.11c
+- Report: a disk id that ends in a WWN no longer leaves the drive's serial number readable in the report.
+- Report: when the report cannot be made anonymous, the page says that collecting failed instead of showing an empty report.
+- DX1215 fan alarm: the fans are set to full first and the notification is sent after that, in the background and with a time limit. Before, a notification that hung also stopped the fan control.
+- Fan sweep: the disk and CPU limits are checked before the first step, a disk that appears during a sweep counts for the limit, "sweep stop" also cancels a sweep that has not started yet, and no front-panel reading is lost while a sweep runs.
+- Hardware scan (the SMART and firmware data of the Hardware tab): only one scan runs at a time, and a scan that was killed no longer blocks the next one for five minutes. When the disk list cannot be read, the saved disk data is kept.
+- Watchdog schedule: when it cannot be registered at start, that is logged and tried again.
+- Bay numbers are shown only for a unit the plugin has identified (DS2415+, DX1215). For any other unit the Bay map says that the unit is not identified instead of showing a number.
+- Known issues: the AVR54 row reads "stepping unknown" when the device at PCI address 00:00.0 is not the Atom C2000 host bridge, instead of judging by another device's revision.
+- Temperatures and History: after a drive is replaced, the minimum, maximum and graph line of its place start with the new drive ("this drive since ..."). SMART and firmware data saved for the previous drive in that place are not shown for the new one.
+- History graphs: changing the range quickly no longer shows the wrong range or the same samples twice; a range that could not be loaded is asked for again; a disk that moves to the other unit moves to that unit's graph; after the clock was set back the graph is loaded again.
+- History graphs: a drive whose id ends in a WWN is named by its model and serial number. Before, the WWN was shown as the serial number.
+- Live values: a request that gets no reply within 20 s counts as failed and the page says so.
+- Main page badges: MAIN_BADGES=no in the settings file turns them off also when the line is written without quotes.
+- Report too long for a link: the GitHub issue form has a "Report file" field for the downloaded file.
+- After updating, reload an open Synology Hardware page. Nothing else needs restarting: the update restarts the daemon itself.
+
 ## 2026.12.11b
 - Report: when the collector fails or hits its 90 s time limit, the report now says so ("### collector incomplete: ...") instead of looking complete; before, its exit status was never read.
 - After updating, nothing needs restarting.
