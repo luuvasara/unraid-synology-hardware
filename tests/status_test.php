@@ -411,6 +411,13 @@ ok('26b slot names as Unraid shows them (my_disk): Parity, Parity 2, Disk 1, Dis
    synohw_unraid_slot('array', 'parity', 'Parity') === 'Parity' && synohw_unraid_slot('array', 'parity2', 'Parity') === 'Parity 2' && synohw_unraid_slot('array', 'disk1', 'Data') === 'Disk 1'
    && synohw_unraid_slot('array', 'disk12', 'Data') === 'Disk 12' && synohw_unraid_slot('array', 'cache', 'Cache') === 'Cache (pool)' && synohw_unraid_slot('array', 'fast2', 'Cache') === 'Fast 2 (pool)'
    && synohw_unraid_slot('unassigned', 'dev3', '') === 'Unassigned (Dev 3)' && synohw_unraid_slot('array', '<b>', 'Data') === 'array slot');
+$ipw = synohw_id_parts('ST4000VN008-2DR166_ZDH12345_35000c500a1b2c3d4'); $ipn = synohw_id_parts('WDC_WD1003FZEX-00MK2A0_WD-WCC4E0000001');
+$ipm = synohw_disk_meta(['sysblock' => '/nonexistent'], ['list' => [['name' => 'disk1', 'id' => 'ST4000VN008-2DR166_ZDH12345_35000c500a1b2c3d4', 'device' => 'sdx', 'src' => 'array']]]);
+ok('model and serial of a disk id (graph legend): a trailing _3<wwn> is not taken for the serial, an id without one splits as before, and the id itself stays whole',
+   $ipw === ['model' => 'ST4000VN008-2DR166', 'serial' => 'ZDH12345'] && $ipn === ['model' => 'WDC WD1003FZEX-00MK2A0', 'serial' => 'WD-WCC4E0000001']
+   && synohw_id_parts('-') === ['model' => '', 'serial' => ''] && synohw_id_parts('NOUNDERSCORE') === ['model' => 'NOUNDERSCORE', 'serial' => '']
+   && ($ipm['disk1']['serial'] ?? null) === 'ZDH12345' && ($ipm['disk1']['id'] ?? null) === 'ST4000VN008-2DR166_ZDH12345_35000c500a1b2c3d4',
+   json_encode([$ipw, $ipn, $ipm]));
 ok('26b device id as Unraid prints it (my_id): a trailing _3<wwn> is dropped, other ids kept',
    synohw_unraid_id('ST4000VN008-2DR166_ZDH12345_35000c500a1b2c3d4') === 'ST4000VN008-2DR166_ZDH12345' && synohw_unraid_id('WDC_WD1003FZEX-00MK2A0_WD-WCC4E0000001') === 'WDC_WD1003FZEX-00MK2A0_WD-WCC4E0000001' && synohw_unraid_id('') === '-');
 [$s, $h] = render('normal');

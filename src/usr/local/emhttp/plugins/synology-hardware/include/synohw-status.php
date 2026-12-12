@@ -722,9 +722,11 @@ function synohw_disk_box(array $p, string $dev): array {
   return $out;
 }
 
-/* model / serial from the ini id ("WDC_WD1003FZEX-00MK2A0_WD-WCC4E0000001": the serial follows the last '_') */
+/* model / serial from the ini id ("WDC_WD1003FZEX-00MK2A0_WD-WCC4E0000001": the serial follows the last '_').
+ * 2026.12.11c: of the id as Unraid prints it; before, the "_3<wwn>" some ids end in was shown as the serial. */
 function synohw_id_parts(string $id): array {
   if ($id === '' || $id === '-') return ['model' => '', 'serial' => ''];
+  $id = synohw_unraid_id($id);   // without a trailing "_3<wwn>"
   $i = strrpos($id, '_');
   if ($i === false) return ['model' => $id, 'serial' => ''];
   return ['model' => str_replace('_', ' ', substr($id, 0, $i)), 'serial' => substr($id, $i + 1)];
