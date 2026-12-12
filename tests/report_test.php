@@ -174,5 +174,23 @@ ok('collector on this machine: sections present, BIOS from the BVDT fixture, own
    strpos($raw, '### lspci -nn') !== false && strpos($raw, '### dmesg (relevant lines)') !== false && strpos($raw, 'M.211 MohonPeak 05.04.12') !== false && !$left, implode(', ', $left));
 ok('collector: no write to a tty or disk command in the script (no smartctl/hdparm/echo > /dev)', !preg_match('#\b(smartctl|hdparm|sg_)\b|>\s*/dev/(tty|sd)#', preg_replace('/^\s*#.*$/m', '', file_get_contents("$plug/scripts/synohw-report"))));
 
+// a PCRE error inside the anonymiser (here: the backtrack limit set to 1): preg_replace_callback() returns null then, and
+// the text went on as '' (an empty report shown as collected). The report must stop instead.
+$pl = [ini_get('pcre.jit'), ini_get('pcre.backtrack_limit')];
+$perr = function (array $known) {
+  $r = ['thrown' => null, 'text' => 'not returned'];
+  ini_set('pcre.jit', '0'); ini_set('pcre.backtrack_limit', '1');
+  try { [$r['text']] = synohw_anonymise(str_repeat("an example line, host EXHOSTNAME01 at 00:11:22:33:44:55 and fe80::1, serial: EX1234567\n", 20), $known); }
+  catch (Throwable $e) { $r['thrown'] = $e->getMessage(); }
+  return $r;
+};
+$pa = $perr(['host' => ['EXHOSTNAME01']]); $pb = $perr([]);
+ini_set('pcre.jit', (string)$pl[0]); ini_set('pcre.backtrack_limit', (string)$pl[1]);
+ok('a pattern error at a known value stops the report instead of giving an empty or partly masked one',
+   $pa['thrown'] !== null && strpos($pa['thrown'], 'known value') !== false, var_export($pa, true));
+ok('a pattern error at one of the fixed patterns stops the report instead of giving an empty or partly masked one',
+   $pb['thrown'] !== null && strpos($pb['thrown'], 'known value') === false, var_export($pb, true));
+ok('with the limit back, the anonymiser works as before', synohw_anonymise("host EXHOSTNAME01\n", ['host' => ['EXHOSTNAME01']])[0] === "host <host-1>\n");
+
 ok('no PHP notice or warning', !$warnings, implode('; ', array_slice($warnings, 0, 5)));
 exit($fails ? 1 : 0);

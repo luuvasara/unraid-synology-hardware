@@ -85,6 +85,8 @@ function synohw_anonymise(string $t, array $known): array {
     if ($cat === 'id') $re = '/(?<![A-Za-z0-9])' . $q . '(?![A-Za-z0-9])/i';   // a whole disk id: also inside by-id names (ata-<id>-part1)
     else $re = in_array($cat, ['host', 'user', 'label'], true) ? '/(?<![A-Za-z0-9_.-])' . $q . '(?![A-Za-z0-9_-])/' . ($cat === 'host' ? 'i' : '') : '/' . $q . '/i';
     $t = preg_replace_callback($re, fn($m) => $ph($cat, $v), $t);
+    // 2026.12.11c: null = PCRE error; going on would give an empty report that looks collected
+    if ($t === null) throw new RuntimeException('anonymiser: PCRE error ' . preg_last_error() . ' at a known value');
   }
   // 2. patterns
   $P = [
@@ -114,6 +116,7 @@ function synohw_anonymise(string $t, array $known): array {
       $q = $m[$g][0] === '"' ? '"' : '';
       return $pre . $q . $ph($cat, $v) . $q;
     }, $t);
+    if ($t === null) throw new RuntimeException('anonymiser: PCRE error ' . preg_last_error() . " at the pattern for $cat");
   }
   return [$t, $n];
 }
