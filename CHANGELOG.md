@@ -2,6 +2,11 @@
 
 Copied by the build from the <CHANGES> block of synology-hardware.plg; edit the .plg, not this file.
 
+## 2026.12.13a
+- Report: a drive's serial number no longer stays readable when Unraid's disk id ends in the drive's WWN (fixed in 2026.12.11c, published with this release). A report made with an earlier version can show such a serial: read it before posting.
+- This release also carries the changes of 2026.12.11a, 2026.12.11b and 2026.12.11c below, which were not published on their own.
+- After updating, reload an open Synology Hardware page. Nothing else needs restarting: the update restarts the daemon itself.
+
 ## 2026.12.11c
 - Report: a disk id that ends in a WWN no longer leaves the drive's serial number readable in the report.
 - Report: when the report cannot be made anonymous, the page says that collecting failed instead of showing an empty report.
