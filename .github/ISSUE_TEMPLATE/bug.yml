@@ -1,0 +1,43 @@
+name: Something is not working
+description: The plugin shows an error, stops, or does something you did not expect.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. A few lines are enough to get started; questions can follow in the comments.
+        Before you paste logs or screenshots, replace anything private (server name, IP addresses, share and disk names, serial numbers) with placeholders such as `<share-1>`.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The steps you took and what you saw, so the problem can be repeated. Error messages word for word help most.
+      placeholder: "ex. I clicked Apply on the Settings tab and the page showed \"Error: could not write config\"."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      description: This shows whether the plugin is wrong or its text is unclear; both are worth fixing.
+      placeholder: "ex. The settings are saved and the Status tab shows the new value."
+    validations:
+      required: true
+  - type: input
+    id: unraid-version
+    attributes:
+      label: Unraid version
+      description: Plugins can behave differently between Unraid releases. It is shown next to the Unraid logo at the top of every page.
+      placeholder: "ex. 7.3.6"
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Tells which release you run, so the right code is checked. Plugins page, Installed Plugins tab, Version column.
+      placeholder: "ex. 2026.12.16a"
+  - type: textarea
+    id: details
+    attributes:
+      label: Log lines, screenshots or the plugin's report
+      description: Optional. Drag screenshots or files here. If the plugin has a Report tab, its anonymised report fits here; full Unraid diagnostics are not needed to start.
+      placeholder: "ex. the last lines of the plugin's log, or a screenshot of the error"

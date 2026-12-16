@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Help with Unraid itself
+    url: https://forums.unraid.net/
+    about: Questions about Unraid in general get the widest set of answers in the Unraid forums.

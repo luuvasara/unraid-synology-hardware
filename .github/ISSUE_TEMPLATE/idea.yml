@@ -1,0 +1,18 @@
+name: Idea or improvement
+description: Something the plugin could do, or do more clearly.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the plugin to do?
+      description: Describe the result you are after; the way to build it can be worked out together.
+      placeholder: "ex. Show the time of the last run on the Status tab."
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: How would it help you?
+      description: Optional. The situation behind the idea helps to pick a design that fits more users.
+      placeholder: "ex. I check every morning whether the night job ran, and today that takes three clicks."
