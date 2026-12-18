@@ -470,7 +470,7 @@ for i in range(1, 8):
         assert '<input type="submit" value="_(Apply)_" disabled>' in fm and 'onclick="done()"' in fm, kids[i][0]
         keys += re.findall(r'<(?:select|input type="number") name="([A-Z_]+)"', fm)
 assert forms == 2, forms
-want = ["FAN_MODE", "DS_MODE", "DS_FLOOR", "DS_DUTY", "KEEPALIVE_SEC", "BEEP_ON_START", "AC_RECOVERY", "WOL", "SHUTDOWN_ACTION", "DEBUG", "MACFIX", "DX_MODE", "DX_LEVEL", "LED_HEALTH"]
+want = ["FAN_MODE", "DS_MODE", "DS_FLOOR", "DS_DUTY", "KEEPALIVE_SEC", "BEEP_ON_START", "AC_RECOVERY", "WOL", "SHUTDOWN_ACTION", "DEBUG", "MACFIX", "DX_MODE", "DX_LEVEL", "LED_HEALTH", "SLEEP_BLINK"]
 assert sorted(keys) == sorted(want) and len(keys) == len(set(keys)), keys
 assert sorted(pageonly) == ["AVR54_FIXED", "MAIN_BADGES"], pageonly
 css = open(os.path.join(P, "sheets", kids[1][0][:-5] + ".css")).read()

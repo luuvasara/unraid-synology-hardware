@@ -229,6 +229,16 @@ _(Orange bay LED from disk health)_ (LED_HEALTH):
 > **Yes** (default): the daemon sets the orange LED of a bay whose disk Unraid has disabled (or marks invalid/wrong, or shows red) or whose SMART record has an attribute failing now, and clears it otherwise; DS2415+ and DX1215 alike (see Bay LEDs above for the exact rules). **No**: the daemon clears the orange it set and sets none. Green and on/off are not set here but in the Synology Expansion plugin.
 :end
 
+_(Slow green blink while a disk sleeps)_ (SLEEP_BLINK):
+: <select name="SLEEP_BLINK" aria-label="Slow green blink while a disk sleeps (SLEEP_BLINK)">
+  <?=mk_option($cfg['SLEEP_BLINK'], "yes", "Yes (default)")?>
+  <?=mk_option($cfg['SLEEP_BLINK'], "no", "No")?>
+  </select>
+
+:synohw_sleep_blink_plug:
+> **Yes** (default): the green LED of a DS2415+ bay blinks slowly, 2 s on and 2 s off, while Unraid shows its disk spun down; the first I/O makes it steady again. Ex. a sleeping parity disk is easy to tell from an empty or a busy bay. Needs the Synology Expansion plugin with driver 0.7.0 or later; the DX1215's green is driven by the unit itself and stays steady. **No**: green is always the controller's own (steady, dark flicker on I/O).
+:end
+
 &nbsp;
 : <span class="inline-block">
     <input type="submit" value="_(Apply)_" disabled>

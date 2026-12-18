@@ -51,6 +51,11 @@ synohw_defaults() {
   # 2026.10.26a: bay LEDs. The synology-expansion plugin switches them on; this daemon owns the orange (fault) policy
   LED_HEALTH=yes          # yes = orange on a bay whose disk is unhealthy (synohw_disk_health), off otherwise; no = never set orange
   LED_PERIOD=60           # evaluate disk health and the fault bits this often (s)
+  # 2026.12.18a (led-unify): same bay LED meaning as Asustor Control. Needs the synology-expansion driver 0.7.0
+  # (ds/<pci>/green_blink, ds/<pci>/locate); with an older driver nothing changes.
+  SLEEP_BLINK=yes         # yes = green of a DS2415+ bay blinks 2 s on / 2 s off while its disk is spun down
+  SLEEP_PERIOD=5          # check the spin state (disks.ini/devs.ini, no disk is touched) this often (s)
+  LOCATE_MAX=60           # Locate (request file locate.req "<dev> <seconds>"): longest blink allowed (s)
 }
 
 # The cfg is written by the webGui (update.php writes KEY="value") and must never be executed:
@@ -78,6 +83,9 @@ synohw_cfg_ok() {  # synohw_cfg_ok KEY VALUE
     LED_HEALTH) [[ $v =~ ^(yes|no)$ ]] ;;
     MAIN_BADGES|AVR54_FIXED) [[ $v =~ ^(yes|no)$ ]] ;;   # 2026.10.26b: page-only settings (the daemon ignores them)
     LED_PERIOD) [[ $v =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 3600 ] ;;
+    SLEEP_BLINK) [[ $v =~ ^(yes|no)$ ]] ;;
+    SLEEP_PERIOD) [[ $v =~ ^[0-9]+$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 60 ] ;;
+    LOCATE_MAX) [[ $v =~ ^[0-9]+$ ]] && [ "$v" -ge 5 ] && [ "$v" -le 600 ] ;;
     *) return 1 ;;
   esac
 }
@@ -645,6 +653,18 @@ synohw_bay_target() {
     [[ $line =~ ^port([0-3])\ ata([0-9]+)$ ]] && [ "${BASH_REMATCH[2]}" = "$ata" ] && { echo "ds $pci ${BASH_REMATCH[1]} $((i + BASH_REMATCH[1] + 1))"; return 0; }
   done <"$SYNOHW_DXSYS/ds/$pci/ports"
   return 1
+}
+
+# 2026.12.18a: THE write path for the DS2415+ blink masks of the synology-expansion driver 0.7.0:
+# ds/<pci>/green_blink (green slow blink, spun-down disks) and ds/<pci>/locate (orange fast blink), 0..15, existing files only.
+synohw_ds_blink_set() {   # synohw_ds_blink_set green_blink|locate <pci> <mask>; rc 1 = refused/failed
+  local f err
+  [[ $1 =~ ^(green_blink|locate)$ ]] && [[ $2 =~ ^0000:0[356]:00\.0$ ]] && [[ $3 =~ ^([0-9]|1[0-5])$ ]] \
+    || { synohw_log "REFUSED LED write ds '$1' '$2' '$3'"; return 1; }
+  f=$SYNOHW_DXSYS/ds/$2/$1
+  [ -f "$f" ] && [ -w "$f" ] || { synohw_log "bay LEDs: $f missing or not writable"; return 1; }
+  if ! err=$( { printf '%s\n' "$3" >"$f"; } 2>&1 ); then synohw_log "bay LEDs: writing $3 to $f failed: ${err:-no message}"; return 1; fi
+  return 0
 }
 
 # THE write path for orange: ds/<pci>/fault_mask (0..15) or host<N>/fault (0..7), existing files only. rc 1 = refused/failed.

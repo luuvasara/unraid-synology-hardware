@@ -49,7 +49,7 @@ STARTED=$EPOCHSECONDS
 for k in FAN_MODE KEEPALIVE_SEC CPU_PERIOD DISK_PERIOD HYST FAN_REASSERT UNREADABLE_FLOOR NO_DATA_DUTY TICK \
          BEEP_ON_START AC_RECOVERY WOL SHUTDOWN_ACTION MACFIX DEBUG MCU_LOG_SEC PLACEHOLDER_MAC_PREFIX \
          SWEEP_MIN_HOLD SWEEP_MAX_HOLD SWEEP_SAMPLE SWEEP_SETTLE_WINDOW SWEEP_SETTLE_DELTA INVENTORY_PERIOD \
-         DS_MODE DS_FLOOR DS_DUTY DX_MODE DX_LEVEL DX_PERIOD LED_HEALTH LED_PERIOD; do
+         DS_MODE DS_FLOOR DS_DUTY DX_MODE DX_LEVEL DX_PERIOD LED_HEALTH LED_PERIOD SLEEP_BLINK SLEEP_PERIOD LOCATE_MAX; do
   printf '%s=%s\n' "$k" "${!k}"
 done >"$SYNOHW_RUN/effective"
 
@@ -65,6 +65,7 @@ stop_sequence() {
     synohw_dx_set full && synohw_log "stopping: DX1215 fans $dx_level -> full"
   fi
   declare -F led_clear >/dev/null && led_clear "daemon stopped: nothing watches disk health"   # 2026.10.26a: no stale orange without the policy behind it
+  declare -F blink_clear >/dev/null && blink_clear "daemon stopped"   # 2026.12.18a: no sleep blink or Locate left behind
   if [ -e "$SHUTFLAG" ]; then       # system shutdown: power LED blinks, status LED off (as DSM, per design)
     synohw_send 5
     synohw_send 7
@@ -650,12 +651,109 @@ led_tick() {
       if [ "$f" = 1 ] && [ -n "${want[$box $t]+x}" ]; then want["$box $t"]=$(( want[$box $t] | (1 << port) )); fi
     done <<<"$out"
   } >"$LEDS.tmp"; mv -f "$LEDS.tmp" "$LEDS"
-  for k in "${!want[@]}"; do led_write ${k% *} ${k#* } "${want[$k]}"; done
+  for k in "${!want[@]}"; do
+    [ "$k" = "$loc_key" ] && [ "$loc_box" = dx ] && { LOC_BASE=${want[$k]}; continue; }   # a DX Locate blinks this mask: it writes it back at the end
+    led_write ${k% *} ${k#* } "${want[$k]}"
+  done
   for k in "${!LED_SET[@]}"; do [ -n "${want[$k]+x}" ] || unset 'LED_SET[$k]'; done   # LEDs switched off under us: not ours now
   led_say "orange from disk health on ${#want[@]} controller(s)/port multiplier(s) with LEDs on"
   return 0
 }
 led_at=0
+
+# ---- sleep blink and Locate (2026.12.18a, led-unify: the meaning of Asustor Control's bay LEDs) ----
+# green steady = present and idle, dark flicker = I/O (both from the 88SE9215 itself), slow blink 2 s on / 2 s off = disk spun
+# down, orange steady = fault (led_tick), orange fast blink = Locate. The rhythm is kept by the driver (0.7.0: a kernel delayed
+# work, 250 ms ticks): this daemon only writes masks when they change.
+# Sleep blink, every SLEEP_PERIOD s, DS2415+ bays only (the DX1215's green is the CPLD's, software has no per-bay green):
+#   disk spun down = synohw_disk_list record '*' (temp="*" and spundown="1" in disks.ini/devs.ini; no disk is touched).
+#   A change in /sys/block/<dev>/stat (an I/O was issued) ends the blink at once, before emhttpd notices the spin-up;
+#   the bay then stays steady until the ini says spun up, or 60 s pass without I/O while it still says spun down.
+# Locate: a request file $SYNOHW_RUN/locate.req "<dev> <seconds>" (1..LOCATE_MAX, default 15), read and removed every tick.
+#   DS2415+ bay: ds/<pci>/locate bit, orange fast blink by the driver. DX1215 bay: its port multiplier's fault bit toggled by this
+#   daemon every 2 s (each write is an EH round of up to ~3 s; the health mask of that PMP is written back at the end).
+declare -A BLINK_SET=() SLP_IO=() SLP_WOKE=()
+blink_at=0; blink_said=
+loc_key= loc_box= loc_port= loc_end=0 loc_next=0 loc_on=0 loc_dev=; LOC_BASE=0
+blink_say() { [ "$1" = "$blink_said" ] && return 0; blink_said=$1; synohw_log "bay LEDs: $1"; }
+blink_write() {   # attr pci mask: write when the driver reads something else
+  local f=$SYNOHW_DXSYS/ds/$2/$1 cur
+  cur=$(<"$f") 2>/dev/null || cur=
+  [ "$cur" = "$3" ] && return 0
+  synohw_ds_blink_set "$1" "$2" "$3" && synohw_log "bay LEDs: ds $2 $1 mask ${cur:-?} -> $3"
+}
+blink_clear() {   # reason: every blink mask this daemon set back to 0, a running Locate ended
+  local k
+  for k in "${!BLINK_SET[@]}"; do blink_write green_blink "$k" 0; done
+  BLINK_SET=()
+  [ -n "$loc_key" ] && locate_end "${1:-stopped}"
+  return 0
+}
+blink_tick() {
+  local -A want=()
+  local d key r dev st tgt box t port bay k
+  for d in "$SYNOHW_DXSYS"/ds/0000:*; do
+    [ -w "$d/green_blink" ] && [ -r "$d/leds_enabled" ] && [ "$(<"$d/leds_enabled")" = 1 ] && want[${d##*/}]=0
+  done
+  if [ ${#want[@]} = 0 ]; then
+    blink_say "sleep blink: no DS2415+ controller with LEDs on and driver 0.7.0 (ds/<pci>/green_blink)"; BLINK_SET=(); return 0
+  fi
+  if [ "$SLEEP_BLINK" = yes ]; then
+    while read -r key r dev _; do
+      [ -n "$dev" ] || continue
+      st=$(<"$SYNOHW_SYSBLOCK/$dev/stat") 2>/dev/null || st=
+      if [ -n "${SLP_IO[$dev]+x}" ] && [ "$st" != "${SLP_IO[$dev]}" ]; then SLP_WOKE[$dev]=$EPOCHSECONDS; fi
+      SLP_IO[$dev]=$st
+      [ "$r" = '*' ] || { unset 'SLP_WOKE[$dev]'; continue; }
+      [ -n "${SLP_WOKE[$dev]+x}" ] && [ $((EPOCHSECONDS - SLP_WOKE[$dev])) -lt 60 ] && continue
+      tgt=$(synohw_bay_target "$dev") || continue
+      read -r box t port bay <<<"$tgt"
+      [ "$box" = ds ] && [ -n "${want[$t]+x}" ] && want[$t]=$(( want[$t] | (1 << port) ))
+    done < <(synohw_disk_list)
+  fi
+  for k in "${!want[@]}"; do
+    blink_write green_blink "$k" "${want[$k]}"
+    if [ "${want[$k]}" = 0 ]; then unset 'BLINK_SET[$k]'; else BLINK_SET[$k]=${want[$k]}; fi
+  done
+  blink_say "sleep blink ${SLEEP_BLINK} on ${#want[@]} DS2415+ controller(s)"
+  return 0
+}
+locate_end() {   # reason
+  if [ "$loc_box" = ds ]; then blink_write locate "${loc_key#ds }" 0
+  elif [ "$loc_box" = dx ]; then synohw_led_set dx "${loc_key#dx }" "$LOC_BASE"; fi
+  synohw_log "bay LEDs: Locate of $loc_dev ended ($1)"
+  loc_key= loc_box= loc_port= loc_end=0 loc_dev=
+}
+locate_tick() {
+  local req dev secs tgt box t port bay
+  if [ -f "$SYNOHW_RUN/locate.req" ]; then
+    req=$(head -c 64 "$SYNOHW_RUN/locate.req" 2>/dev/null); rm -f "$SYNOHW_RUN/locate.req"
+    read -r dev secs <<<"$req"
+    [[ $secs =~ ^[0-9]{1,3}$ ]] || secs=15
+    secs=$((10#$secs)); [ "$secs" -ge 1 ] || secs=15; [ "$secs" -le "$LOCATE_MAX" ] || secs=$LOCATE_MAX
+    if [[ $dev =~ ^[a-z0-9]{1,16}$ ]] && tgt=$(synohw_bay_target "$dev"); then
+      [ -n "$loc_key" ] && locate_end "replaced by a new request"
+      read -r box t port bay <<<"$tgt"
+      loc_key="$box $t" loc_box=$box loc_port=$port loc_end=$((EPOCHSECONDS + secs)) loc_next=0 loc_on=0 loc_dev=$dev
+      if [ "$box" = ds ]; then
+        [ -w "$SYNOHW_DXSYS/ds/$t/locate" ] || { synohw_log "bay LEDs: Locate of $dev: driver without ds/$t/locate (needs 0.7.0)"; loc_key= loc_box=; return 0; }
+        blink_write locate "$t" $((1 << port))
+      else
+        LOC_BASE=${LED_SET["dx $t"]:-0}
+      fi
+      synohw_log "bay LEDs: Locate $dev ($box bay $bay) for $secs s"
+    else
+      synohw_log "bay LEDs: Locate request refused (not a disk in a bay the driver can light)"
+    fi
+  fi
+  [ -n "$loc_key" ] || return 0
+  if [ "$EPOCHSECONDS" -ge "$loc_end" ]; then locate_end "time is up"; return 0; fi
+  if [ "$loc_box" = dx ] && [ "$EPOCHSECONDS" -ge "$loc_next" ]; then
+    loc_on=$((1 - loc_on)); loc_next=$((EPOCHSECONDS + 2))
+    synohw_led_set dx "${loc_key#dx }" $(( loc_on ? (LOC_BASE | (1 << loc_port)) : (LOC_BASE & ~(1 << loc_port)) ))
+  fi
+  return 0
+}
 
 # Hardware section cache (2026.10.25g): synohw-inventory runs smartctl -n standby on awake disks and ethtool, in the
 # background with the tty fd closed (it can never write to the MCU), every INVENTORY_PERIOD; it locks itself against overlap.
@@ -699,5 +797,7 @@ while :; do
   fi
   if [ $((EPOCHSECONDS - last_dx)) -ge "$DX_PERIOD" ]; then dx_tick; last_dx=$EPOCHSECONDS; write_state; fi
   if [ $((EPOCHSECONDS - led_at)) -ge "$LED_PERIOD" ]; then led_tick; led_at=$EPOCHSECONDS; fi
+  if [ $((EPOCHSECONDS - blink_at)) -ge "$SLEEP_PERIOD" ]; then blink_tick; blink_at=$EPOCHSECONDS; fi
+  locate_tick
   sleep "$TICK"
 done

@@ -361,6 +361,54 @@ def sc_leds():
           rd(H) == "0" and rd(F) == "0" and (rd(f"{RUN}/leds") or "").startswith("#at ") and "#health no" in rd(f"{RUN}/leds"), str((rd(H), rd(f"{RUN}/leds"))))
     rc("stop"); time.sleep(0.3)
 
+# 2026.12.18a (led-unify): sleep blink (ds/<pci>/green_blink) for a spun-down DS bay disk, Locate on a DS bay (ds/<pci>/locate)
+# and on a DX bay (host fault bit toggled). Same fake disks as sc_leds: sdb = DS bay 5 (05:00.0 port 0), sde = DX bay 1 (host18 port 0).
+def sc_blink():
+    def spin(parity_down, disk1_down=False):
+        one = lambda n, d, down: f'["{n}"]\nname="{n}"\ndevice="{d}"\nstatus="DISK_OK"\ncolor="green-on"\nspundown="{1 if down else 0}"\ntemp="{"*" if down else "30"}"\n'
+        open(f"{tmp}/disks.ini.tmp", "w").write(one("parity", "sdb", parity_down) + one("disk1", "sde", disk1_down)); os.replace(f"{tmp}/disks.ini.tmp", f"{tmp}/disks.ini")
+    def stat(dev, n): open(f"{tmp}/sys/block/{dev}/stat", "w").write(f"   {n} 0 {8 * n} 0 0 0 0 0 0 0 0\n")
+    os.makedirs(f"{tmp}/smart", exist_ok=True)
+    open(f"{tmp}/smart/parity", "w").write(SMART_OK); open(f"{tmp}/smart/disk1", "w").write(SMART_OK)
+    d = f"{DX}/ds/0000:05:00.0"; stat("sdb", 100); stat("sde", 100)
+    G, L, H = f"{d}/green_blink", f"{d}/locate", f"{DX}/host18/fault"
+    start("LED_PERIOD=1\nSLEEP_PERIOD=1\n", ds=30, dx=30); spin(False); mkleds()   # start() empties the fake driver tree
+    for k in ("green_blink", "locate"): open(f"{d}/{k}", "w").write("0\n")
+    settle(2.5)
+    check("blink: spun-up disks -> green_blink 0", rd(G) == "0", str(rd(G)))
+    spin(True)
+    check("blink: parity (DS bay 5) spun down -> green_blink 1 (port 0), logged", wait_for(lambda: rd(G) == "1", 5)
+          and "ds 0000:05:00.0 green_blink mask 0 -> 1" in open(LOG).read(), str(rd(G)))
+    stat("sdb", 101)
+    check("blink: an I/O on the sleeping disk (stat changed, ini still spun down) ends the blink", wait_for(lambda: rd(G) == "0", 5), str(rd(G)))
+    settle(2.5)
+    check("blink: the woken bay stays steady while the ini still says spun down (60 s grace)", rd(G) == "0", str(rd(G)))
+    spin(False); settle(2.5); spin(True)
+    check("blink: spun up (ini) and down again -> blinks again", wait_for(lambda: rd(G) == "1", 5), str(rd(G)))
+    spin(True, disk1_down=True); settle(2.5)
+    check("blink: a spun-down DX disk does not touch the DS mask (the DX has no per-bay green)", rd(G) == "1" and rd(H) == "0", str((rd(G), rd(H))))
+    m = len(open(LOG).read())
+    open(f"{RUN}/locate.req", "w").write("sdb 3\n")
+    check("locate: request 'sdb 3' -> ds locate 1, request file removed, logged",
+          wait_for(lambda: rd(L) == "1", 3) and not os.path.exists(f"{RUN}/locate.req") and "Locate sdb (ds bay 5) for 3 s" in open(LOG).read()[m:], str(rd(L)))
+    check("locate: back to 0 after 3 s", wait_for(lambda: rd(L) == "0", 6) and "Locate of sdb ended (time is up)" in open(LOG).read()[m:], str(rd(L)))
+    open(f"{RUN}/locate.req", "w").write("sde 5\n"); seen = set(); t0 = time.time()
+    while time.time() - t0 < 4.5: seen.add(rd(H)); time.sleep(0.1)
+    check("locate dx: host18 fault bit 0 toggles while it runs", {"0", "1"} <= seen, str(seen))
+    check("locate dx: ends with the health mask (0) written back", wait_for(lambda: rd(H) == "0" and "Locate of sde ended" in open(LOG).read()[m:], 5), str(rd(H)))
+    open(f"{RUN}/locate.req", "w").write("sdz 5\n")
+    check("locate: a device in no bay is refused and logged", wait_for(lambda: "Locate request refused" in open(LOG).read()[m:], 3) and rd(L) == "0", str(rd(L)))
+    open(f"{RUN}/locate.req", "w").write("sdb 999\n")
+    check("locate: seconds above LOCATE_MAX are cut to it (60)", wait_for(lambda: "Locate sdb (ds bay 5) for 60 s" in open(LOG).read()[m:], 3), "")
+    m = len(open(LOG).read()); rc("stop")
+    check("blink: daemon stop clears the green blink and ends the Locate it set",
+          wait_for(lambda: rd(G) == "0" and rd(L) == "0", 5) and "Locate of sdb ended (daemon stopped)" in open(LOG).read()[m:], str((rd(G), rd(L))))
+    start("LED_PERIOD=1\nSLEEP_PERIOD=1\nSLEEP_BLINK=no\n", ds=30, dx=30); spin(True); mkleds()
+    for k in ("green_blink", "locate"): open(f"{d}/{k}", "w").write("0\n")
+    settle(3)
+    check("blink: SLEEP_BLINK=no -> a spun-down disk does not blink", rd(G) == "0", str(rd(G)))
+    os.remove(G); os.remove(L); rc("stop"); time.sleep(0.3)
+
 def sc_drive():   # 2026.12.11c: which drive each history key belongs to and since when (run/history.ids)
     global set_disks
     def ids():
@@ -400,7 +448,7 @@ def sc_drive():   # 2026.12.11c: which drive each history key belongs to and sin
     check("drive: the history lines keep their form (parity=30 disk1=30), no tmp file left", any(" parity=30 disk1=30 " in l for l in hist) and not os.path.exists(f"{RUN}/history.ids.tmp"), str(hist[-1:]))
 
 SC = {"auto": sc_auto, "dsmode": sc_dsmode, "alarm": sc_alarm, "alarmnotify": sc_alarmnotify, "unreadable": sc_unreadable, "manual": sc_manual, "nostop": sc_nostop,
-      "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds, "drive": sc_drive}
+      "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds, "blink": sc_blink, "drive": sc_drive}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)
