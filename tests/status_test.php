@@ -571,11 +571,13 @@ ok('badges F107: "" / "0" / "off" / "FALSE" turn the badges off like no; "1" and
 // 2026.12.18b (F107): the pages read 1/empty the way the daemon does (synohw_cfg_fix in scripts/synohw-lib.sh)
 $fx = synohw_cfg_fix(['BEEP_ON_START' => '', 'SHUTDOWN_ACTION' => '1', 'MACFIX' => '1', 'DEBUG' => 'TRUE', 'LED_HEALTH' => '0', 'AVR54_FIXED' => 'yes',
   'AC_RECOVERY' => '1', 'WOL' => '', 'FAN_MODE' => '1', 'DS_DUTY' => '', 'SLEEP_BLINK' => '', 'OTHER' => '1', 'DX_MODE' => 'keep']);
-ok('cfg F107 (PHP): yes/no keys 1/empty/TRUE/0 -> yes/no, AC_RECOVERY/WOL 1/empty -> on/off; other keys (FAN_MODE, DS_DUTY, unknown) untouched',
+ok('cfg F107 (PHP): yes/no keys 1/empty/TRUE/0 -> yes/no (SLEEP_BLINK listed since 2026.12.18c), AC_RECOVERY/WOL 1/empty -> on/off; other keys (FAN_MODE, DS_DUTY, unknown) untouched',
    $fx === ['BEEP_ON_START' => 'no', 'SHUTDOWN_ACTION' => 'yes', 'MACFIX' => 'yes', 'DEBUG' => 'yes', 'LED_HEALTH' => 'no', 'AVR54_FIXED' => 'yes',
-   'AC_RECOVERY' => 'on', 'WOL' => 'off', 'FAN_MODE' => '1', 'DS_DUTY' => '', 'SLEEP_BLINK' => '', 'OTHER' => '1', 'DX_MODE' => 'keep'], json_encode($fx));
-$fx = synohw_cfg_fix(['SLEEP_BLINK' => '', 'NEW_LEVEL' => '1'], ['SLEEP_BLINK' => 'yes', 'NEW_LEVEL' => 'low']);
-ok('cfg F107 (PHP): a key whose default is yes/no (a later key such as SLEEP_BLINK) is read the same way; other defaults change nothing', $fx === ['SLEEP_BLINK' => 'no', 'NEW_LEVEL' => '1'], json_encode($fx));
+   'AC_RECOVERY' => 'on', 'WOL' => 'off', 'FAN_MODE' => '1', 'DS_DUTY' => '', 'SLEEP_BLINK' => 'no', 'OTHER' => '1', 'DX_MODE' => 'keep'], json_encode($fx));
+$fx = synohw_cfg_fix(['LATER_KEY' => '', 'NEW_LEVEL' => '1'], ['LATER_KEY' => 'yes', 'NEW_LEVEL' => 'low']);
+ok('cfg F107 (PHP): a key whose default is yes/no but not in the list (a later key) is read the same way; other defaults change nothing', $fx === ['LATER_KEY' => 'no', 'NEW_LEVEL' => '1'], json_encode($fx));
+$fx = synohw_cfg_fix(['SLEEP_BLINK' => '1']);
+ok('cfg 2026.12.18c (PHP): SLEEP_BLINK "1" without defaults -> yes (it is in SYNOHW_CFG_YESNO)', $fx === ['SLEEP_BLINK' => 'yes'], json_encode($fx));
 $ov = json_decode(file_get_contents("$root/ov-normal.json"), true); $cf = $ov['cfg']; $keep = file_get_contents($cf);
 file_put_contents($cf, "FAN_MODE=\"LOW\"\nBEEP_ON_START=\"\"\nSHUTDOWN_ACTION=\"\"\nMACFIX=\"1\"\nAVR54_FIXED=\"yes\"\n");
 [$s, $h] = render('normal');
@@ -590,4 +592,34 @@ ok('F105: hot (ALERT band) -> STATUS orange blinking, ALERT LED not drawn red, i
    ($s['daemon']['state']['alert'] ?? '') === '1' && strpos($h['diagram'], 'ALERT LED: not driven by this plugin on the DS2415+ yet') !== false
    && strpos($h['diagram'], 'ALERT LED: on') === false && strpos($h['diagram'], 'ALERT on') === false && strpos($h['daemon'], 'LA1') === false && strpos($h['daemon'], 'alert LED on') === false
    && strpos($h['diagram'], 'STATUS LED: orange, blinking (set by this plugin: ALERT band)') !== false, '');
+// 2026.12.18c (F105): a driver with unit/alert_led (synology_dx 0.8.0) -> the ALERT LED is driven: drawn red and blinking
+// while the daemon has written 1 (ALERT band), off otherwise; the texts name the driver. Without the file: the F105 text above.
+$ov = json_decode(file_get_contents("$root/ov-hot.json"), true);
+$A = "$root/alert-hot"; shell_exec('rm -rf ' . escapeshellarg($A) . '; mkdir -p ' . escapeshellarg("$A/dx/unit") . ' && cp -a ' . escapeshellarg($ov['run']) . ' ' . escapeshellarg("$A/run")
+  . (is_dir($ov['dxsys']) ? ' && cp -a ' . escapeshellarg($ov['dxsys']) . '/. ' . escapeshellarg("$A/dx") : ''));
+file_put_contents("$A/dx/unit/alert_led", "1\n");
+$st0 = file_get_contents("$A/run/state");
+file_put_contents("$A/run/state", $st0 . "alert_led=1\n");
+$GLOBALS['synohw_path_override'] = array_merge($ov, ['dxsys' => "$A/dx", 'run' => "$A/run"]);
+$s = synohw_collect(synohw_paths()); $h = synohw_render_all($s); $all = implode("\n", $h);
+ok('F105 driver: unit/alert_led present -> dx alert_led true', $s['dx']['alert_led'] === true, json_encode($s['dx']['alert_led'] ?? null));
+ok('F105 driver: ALERT band + daemon wrote 1 -> ALERT LED drawn red and blinking, title names the driver; caption "ALERT blinking"',
+   strpos($h['diagram'], 'synohw-led-red synohw-anim synohw-blink') !== false
+   && strpos($h['diagram'], 'ALERT LED: red-orange, blinking (ALERT band), driven through the Synology Expansion driver (unit/alert_led)') !== false
+   && strpos($h['diagram'], 'ALERT blinking') !== false && strpos($all, 'not driven by this plugin') === false, '');
+file_put_contents("$A/run/state", $st0 . "alert_led=0\n");
+$s = synohw_collect(synohw_paths()); $h = synohw_render_all($s); $all = implode("\n", $h);
+ok('F105 driver: daemon wrote 0 -> ALERT LED off, "off, driven through the Synology Expansion driver"',
+   strpos($h['diagram'], 'synohw-led-red') === false && strpos($h['diagram'], 'ALERT LED: off, driven through the Synology Expansion driver (unit/alert_led)') !== false
+   && strpos($h['diagram'], 'ALERT off') !== false, '');
+file_put_contents("$A/run/state", $st0 . "alert_led=refused1\n");
+$s = synohw_collect(synohw_paths()); $h = synohw_render_all($s);
+ok('F105 driver: the driver refused -> not drawn lit, the title says the driver refused (escaped value)',
+   strpos($h['diagram'], 'synohw-led-red') === false && strpos($h['diagram'], 'the driver refused the write on this unit (refused1)') !== false, '');
+unlink("$A/dx/unit/alert_led");
+file_put_contents("$A/run/state", $st0 . "alert_led=1\n");
+$s = synohw_collect(synohw_paths()); $h = synohw_render_all($s);
+ok('F105 driver: an older driver (no unit/alert_led) -> "not driven" even if a state says 1; not drawn lit',
+   $s['dx']['alert_led'] === false && strpos($h['diagram'], 'ALERT LED: not driven by this plugin on the DS2415+ yet') !== false && strpos($h['diagram'], 'synohw-led-red') === false
+   && strpos($h['diagram'], 'ALERT not driven') !== false, '');
 exit($fails ? 1 : 0);

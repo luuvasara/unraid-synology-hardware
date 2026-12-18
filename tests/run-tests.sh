@@ -684,6 +684,11 @@ dx_mut led-ignore-off    leds "leds: controller LEDs off -> its fault_mask is no
 dx_mut led-health-no     leds "leds: LED_HEALTH=no -> nothing written although disk1 is disabled"       daemon 's/^  if \[ "\$LED_HEALTH" != yes \]; then$/  if false; then/'
 dx_mut drive-times-lost-at-restart drive "drive: a restart keeps the noted times" daemon 's/^if \[ -r "\$HIST_IDS" \]; then$/if false; then/'
 dx_mut drive-change-not-timed drive "drive: another drive in a slot is noted with the time the daemon first saw it" daemon 's/^    if \[ "\$hid_known" = 1 \]; then hat\[\$k\]=\$EPOCHSECONDS; else hat\[\$k\]=0; fi.*$/    hat[$k]=0/'
-[ $mdx_ok = $mdx_n ] && ok "DX mutation check: $mdx_ok/$mdx_n broken copies (alarm->full, never stop, DX disks only, no redundant writes, unreadable->middle, MANUAL alert->99, the drive of a history key) fail the check each is aimed at" || bad "DX mutations: only $mdx_ok/$mdx_n caught"
+# 2026.12.18c (F105): the front ALERT LED through unit/alert_led
+dx_mut alert-led-toggles  alertled "alertled: in the band it is written once, not toggled" daemon 's/^  \[ "\$cur" = "\$1" \] \&\& {/  false \&\& {/'
+dx_mut alert-led-not-in-band alertled "alertled: disk 60 C (LOW ALERT band) -> alert_led 1" daemon 's/^    alert_led_set "\$alert"$/    alert_led_set 0/'
+dx_mut alert-led-no-stop  alertled "alertled: daemon stop in the band -> alert_led 0" daemon 's/^  declare -F alert_led_set >\/dev\/null \&\& .*$/  :/'
+dx_mut alert-led-refused-spam alertled "alertled: refused write -> state refused1, logged once" daemon 's/^  \[ "\$alert_led_state" = "refused\$1" \] \&\& return 0$/  :/'
+[ $mdx_ok = $mdx_n ] && ok "DX mutation check: $mdx_ok/$mdx_n broken copies (alarm->full, never stop, DX disks only, no redundant writes, unreadable->middle, MANUAL alert->99, the drive of a history key, ALERT LED once in the band and off at stop) fail the check each is aimed at" || bad "DX mutations: only $mdx_ok/$mdx_n caught"
 find "$T" -name __pycache__ -prune -exec rm -rf {} +
 echo; [ $fails = 0 ] && echo "SUITE: ALL PASS" || echo "SUITE: $fails FAILED"; exit $fails

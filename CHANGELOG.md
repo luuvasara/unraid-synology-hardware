@@ -2,6 +2,13 @@
 
 Copied by the build from the <CHANGES> block of synology-hardware.plg; edit the .plg, not this file.
 
+## 2026.12.18c
+- Front ALERT LED: with the Synology Expansion driver that has unit/alert_led (synology_dx 0.8.0), the daemon switches the DS2415+ ALERT LED on in the ALERT band and off when it clears, at start and at stop. The LED is chipset pin GPIO 10, the one DSM's driver uses; the board blinks it by itself, so the plugin writes it once and does not toggle it. With an older driver or none, the pages still say the ALERT LED is not driven.
+- Bay LEDs (needs synology_dx 0.7.0): on the DS2415+ a bay whose disk Unraid shows spun down blinks green slowly (2 s on, 2 s off) until the next disk access. Setting Sleep blink on the DS2415+ tab, default yes.
+- Locate, groundwork: on request the daemon blinks a bay orange for 15 s (at most 60 s) to find a disk, on the DS2415+ and the DX1215. The request is a file in the plugin's run directory; the pages have no button for it yet. Stopping the daemon clears sleep blink and Locate.
+- Settings: Sleep blink stored as "1" or empty by an Apply is read as yes or no, like the other yes/no settings.
+- After updating, reload an open Synology Hardware page. Nothing else needs restarting: the update restarts the daemon itself.
+
 ## 2026.12.18b
 - Settings: a yes or no that the settings file holds as "1" or as an empty value is read as yes or no again, by the daemon and by the pages. Unraid's Apply stores an unquoted yes or no that way, and the first version of the plugin wrote its settings file without quotes. Until now the daemon ignored such a line and used the built-in default, so "Power off in the SHUTDOWN band" set to yes could stay off, and "Real MACs from the DOM" set to no could stay on. The same goes for on and off in AC_RECOVERY and WOL.
 - Settings: the update writes the settings file once more with every value in quotes, so the next Apply keeps it. The file before that is kept next to it as synology-hardware.cfg.bak. Nothing is written when the file is already in that form.

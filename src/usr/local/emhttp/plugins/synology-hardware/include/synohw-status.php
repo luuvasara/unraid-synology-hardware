@@ -87,7 +87,7 @@ function synohw_kv(string $file): ?array {
  * false as "". The daemon reads those spellings as yes/no (on/off for AC_RECOVERY and WOL; synohw_cfg_fix in
  * scripts/synohw-lib.sh), and so do the pages, so a form shows what the daemon uses. Any key whose default (in $defaults)
  * is yes or no counts as a yes/no key too. Every other value is returned as stored. */
-const SYNOHW_CFG_YESNO = ['BEEP_ON_START', 'SHUTDOWN_ACTION', 'MACFIX', 'DEBUG', 'LED_HEALTH', 'MAIN_BADGES', 'AVR54_FIXED'];
+const SYNOHW_CFG_YESNO = ['BEEP_ON_START', 'SHUTDOWN_ACTION', 'MACFIX', 'DEBUG', 'LED_HEALTH', 'MAIN_BADGES', 'AVR54_FIXED', 'SLEEP_BLINK'];
 const SYNOHW_CFG_ONOFF = ['AC_RECOVERY', 'WOL'];
 function synohw_cfg_bool(string $v): ?string {
   $l = strtolower($v);
@@ -355,7 +355,7 @@ function synohw_dx(array $p): array {
   $mod = "{$p['sysmodule']}/synology_dx";
   $o = ['loaded' => is_dir($mod), 'version' => synohw_read("$mod/version"), 'srcversion' => synohw_read("$mod/srcversion"),
         'refresh_s' => synohw_read("$mod/parameters/refresh_s"), 'hosts' => synohw_read("$mod/parameters/hosts"),
-        'unit' => is_dir("{$p['dxsys']}/unit"), 'plugin' => 'unknown', 'plugin_name' => 'synology-expansion', 'plugin_installed' => false, 'loader' => '',
+        'unit' => is_dir("{$p['dxsys']}/unit"), 'alert_led' => is_file("{$p['dxsys']}/unit/alert_led"), 'plugin' => 'unknown', 'plugin_name' => 'synology-expansion', 'plugin_installed' => false, 'loader' => '',
         'hwmon' => '', 'v' => [], 'src' => '', 'at' => 0, 'disks' => []];
   foreach (glob("{$p['hwmon']}/hwmon*") ?: [] as $d) if (synohw_read("$d/name") === 'synology_dx') $o['hwmon'] = basename($d);
   foreach (['' => 'synology-expansion', '_old' => 'synology-dx'] as $sfx => $nm) {

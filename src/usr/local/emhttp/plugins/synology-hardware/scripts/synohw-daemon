@@ -65,6 +65,7 @@ stop_sequence() {
     synohw_dx_set full && synohw_log "stopping: DX1215 fans $dx_level -> full"
   fi
   declare -F led_clear >/dev/null && led_clear "daemon stopped: nothing watches disk health"   # 2026.10.26a: no stale orange without the policy behind it
+  declare -F alert_led_set >/dev/null && { [ "$alert_led_state" = refused1 ] && alert_led_state=; alert_led_set 0; }   # 2026.12.18c: ALERT off
   declare -F blink_clear >/dev/null && blink_clear "daemon stopped"   # 2026.12.18a: no sleep blink or Locate left behind
   if [ -e "$SHUTFLAG" ]; then       # system shutdown: power LED blinks, status LED off (as DSM, per design)
     synohw_send 5
@@ -118,6 +119,7 @@ synohw_send W20                      # PWM 20 Hz (scemd table: every step is NN%
 case "$AC_RECOVERY" in on) synohw_send q ;; off) synohw_send p ;; esac
 case "$WOL" in on) synohw_send l ;; off) synohw_send k ;; esac
 synohw_send O                        # version query; reply (if any) shows up as MCU bytes in the log
+alert_led_state=                     # front ALERT LED: set off just before the main loop (alert_led_set, 2026.12.18c)
 
 now=$(now_us); last_ka=$now; last_cpu=0; last_disk=0; last_fan=0
 disk_lv=0; cpu_lv=0; cur_duty=-1; alert=0
@@ -134,7 +136,7 @@ write_state() {
       cpu "${cpu_t:-?}" cpu_at "$cpu_at" cpu_step "$c_thr" cpu_duty "$c_duty" \
       disk "${disk_t:-?}" disk_unread "$disk_unread" disk_at "$disk_at" disk_step "$d_thr" disk_duty "$d_duty" \
       floor "$floor" chosen "$chosen" duty "$want_duty" sent "$cur_duty" sent_at "$fan_at" \
-      alert "$alert" status "$st" ka_at "$ka_at" ka_count "$ka_n" ka_fail "$ka_fail" keepalive_sec "$KEEPALIVE_SEC" \
+      alert "$alert" alert_led "$alert_led_state" status "$st" ka_at "$ka_at" ka_count "$ka_n" ka_fail "$ka_fail" keepalive_sec "$KEEPALIVE_SEC" \
       ds_mode "$DS_MODE" ds_floor "$DS_FLOOR" ds_duty "$DS_DUTY" table_duty "$tbl_duty" \
       dx_state "$dx_state" dx_mode "$DX_MODE" dx_cfg_level "$DX_LEVEL" dx_level "$dx_level" dx_code "$dx_code" dx_want "$dx_want" \
       dx_why "$dx_why" dx_base "$dx_base" dx_disk "${dx_t:-}" dx_hot "$dx_hot" dx_unread "$dx_unread" dx_disks "$dx_n" dx_step "$dx_step" \
@@ -602,6 +604,27 @@ LEDS=$SYNOHW_RUN/leds
 declare -A LED_SET=()      # "<ds|dx> <pci|hostN>" -> mask this daemon last wrote (non-zero only)
 led_said=
 led_say() { [ "$1" = "$led_said" ] && return 0; led_said=$1; synohw_log "bay LEDs: $1"; }
+# 2026.12.18c (F105): the DS2415+ front ALERT LED is chipset GPIO 10, written through the Synology Expansion driver
+# (synology_dx 0.8.0 and later: unit/alert_led, 0 or 1). The board blinks the LED by itself while the pin is high
+# (camera, 2026-12-18), so the daemon writes 1 once in the ALERT band and 0 when it clears, at start and at stop; it
+# never toggles it. Written again only when the driver reads otherwise (e.g. reloaded: it switches ALERT off at load).
+# alert_led_state for the state file: none (no unit/alert_led: driver missing or older), 0 / 1 (as written and read
+# back), refused0 / refused1 (the driver refused, e.g. GPIO 10 not an output on this unit).
+alert_led_set() {
+  local f=$SYNOHW_DXSYS/unit/alert_led cur
+  if [ ! -e "$f" ]; then
+    [ "$alert_led_state" != none ] && synohw_log "ALERT LED: $f missing (driver not loaded or older than 0.8.0): not driven"
+    alert_led_state=none; return 0
+  fi
+  [ "$alert_led_state" = "refused$1" ] && return 0
+  cur=$(head -c 2 "$f") || cur=?
+  [ "$cur" = "$1" ] && { [ "$alert_led_state" = "$1" ] || { alert_led_state=$1; synohw_log "ALERT LED: driver reads $1"; }; return 0; }
+  if printf '%s\n' "$1" >"$f"; then
+    alert_led_state=$1; synohw_log "ALERT LED: $1 written to $f (was $cur)"
+  else
+    alert_led_state=refused$1; synohw_log "ALERT LED: the driver refused $1 ($f): ALERT not driven on this unit"
+  fi
+}
 led_write() {   # box target mask
   local cur f
   [ "$1" = ds ] && f=$SYNOHW_DXSYS/ds/$2/fault_mask || f=$SYNOHW_DXSYS/$2/fault
@@ -766,6 +789,7 @@ inventory_tick() {
   return 0
 }
 
+alert_led_set 0                      # front ALERT LED off until the ALERT band (2026.12.18c, F105)
 while :; do
   now=$(now_us)
   inventory_tick
@@ -782,12 +806,13 @@ while :; do
       synohw_send "V$want_duty" && { cur_duty=$want_duty; last_fan=$now; fan_at=$EPOCHSECONDS; }
     fi
     if [ "$want_alert" != "$alert" ]; then
-      # STATUS orange blinking in the ALERT band, green again when it clears. The front ALERT LED is not driven (F105: the
-      # MCU bytes LA1/LA3 did nothing on the DS2415+; DSM uses another path, not built here yet).
+      # STATUS orange blinking in the ALERT band, green again when it clears. The front ALERT LED follows through the driver
+      # (alert_led_set below; F105: the MCU bytes LA1/LA3 did nothing on the DS2415+, DSM drives chipset GPIO 10).
       if [ "$want_alert" = 1 ]; then synohw_log "ALERT band reached"; synohw_send ';'
       else synohw_log "alert cleared"; synohw_send 8; fi
       alert=$want_alert
     fi
+    alert_led_set "$alert"
     [ $((EPOCHSECONDS - last_dx)) -ge "$DX_PERIOD" ] && { dx_tick; last_dx=$EPOCHSECONDS; }   # before the history line: it carries the DX level
     write_state; history_add
     if [ "$want_shutdown" = 1 ]; then

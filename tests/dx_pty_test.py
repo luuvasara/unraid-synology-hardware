@@ -114,13 +114,15 @@ def st(): return kv(f"{RUN}/state")
 def rc(*args, e=None):
     return subprocess.run([RC, *args], env=e or ENV, capture_output=True, text=True, timeout=60)
 BASE = "KEEPALIVE_SEC=2\nCPU_PERIOD=1\nDISK_PERIOD=1\nDX_PERIOD=1\nTICK=0.2\nFAN_REASSERT=3600\n"
-def start(extra="", ds=30, dx=30, unit=True, level="low", e=None):
+def start(extra="", ds=30, dx=30, unit=True, level="low", e=None, al=None):   # al: unit/alert_led before the start ("dir": a refused write)
     rc("stop", e=e); time.sleep(0.3)
     import shutil
     QUIET[0] = True; time.sleep(0.05)
     shutil.rmtree(DX, ignore_errors=True)
     if unit:
         os.makedirs(UNIT); set_unit(**dict(UNIT_DEF, fan_level=level))
+        if al == "dir": os.makedirs(f"{UNIT}/alert_led")
+        elif al is not None: set_unit(alert_led=al)
     set_disks(ds, dx)
     open(f"{tmp}/cfg", "w").write(BASE + extra)
     for f in ("state", "dx"):   # a previous daemon's files must not count as this one's first evaluation
@@ -447,8 +449,39 @@ def sc_drive():   # 2026.12.11c: which drive each history key belongs to and sin
     hist = open(f"{RUN}/history").read().splitlines()
     check("drive: the history lines keep their form (parity=30 disk1=30), no tmp file left", any(" parity=30 disk1=30 " in l for l in hist) and not os.path.exists(f"{RUN}/history.ids.tmp"), str(hist[-1:]))
 
+# 2026.12.18c (F105): the front ALERT LED through the driver's unit/alert_led (synology_dx 0.8.0). A plain file here: the
+# daemon writes 1 in the ALERT band and 0 when it clears, at start and at stop, never toggles it; an older driver (no file)
+# gets nothing written; a refused write (a directory here) is logged once.
+def sc_alertled():
+    AL = f"{UNIT}/alert_led"
+    def al(): return rd(AL)
+    def nlog(t): return open(LOG).read().count(t)
+    start(ds=30, dx=30)
+    check("alertled: older driver (no unit/alert_led) -> nothing created, state alert_led=none", wait_for(lambda: st().get("alert_led") == "none") and not os.path.exists(AL), str(st().get("alert_led")))
+    rc("stop"); time.sleep(0.3)
+    L0 = nlog("ALERT LED: 0 written")
+    start(ds=30, dx=30, al=1)                # left on by something before the daemon
+    check("alertled: start writes 0 (driver file at 1 before the start), state alert_led=0", wait_for(lambda: al() == "0" and st().get("alert_led") == "0") and nlog("ALERT LED: 0 written") == L0 + 1, str((al(), st().get("alert_led"))))
+    w1 = nlog("ALERT LED: 1 written"); n = len(events); set_disks(60, 30)
+    check("alertled: disk 60 C (LOW ALERT band) -> alert_led 1, state alert_led=1, status ';'", wait_for(lambda: al() == "1" and st().get("alert_led") == "1" and ";" in toks(n)), str((al(), st().get("alert_led"))))
+    settle(3)
+    check("alertled: in the band it is written once, not toggled (the board blinks it)", nlog("ALERT LED: 1 written") == w1 + 1 and al() == "1", str(nlog("ALERT LED: 1 written") - w1))
+    open(AL, "w").write("0\n")               # driver reloaded: it switches ALERT off at load
+    check("alertled: driver reads 0 while in the band (reloaded) -> written 1 again", wait_for(lambda: al() == "1" and nlog("ALERT LED: 1 written") == w1 + 2), str(al()))
+    set_disks(30, 30)
+    check("alertled: band cleared -> alert_led 0, state alert_led=0", wait_for(lambda: al() == "0" and st().get("alert_led") == "0"), str(al()))
+    set_disks(60, 30); wait_for(lambda: al() == "1")
+    rc("stop")
+    check("alertled: daemon stop in the band -> alert_led 0", wait_for(lambda: al() == "0", 5), str(al()))
+    time.sleep(0.3)
+    R0 = nlog("the driver refused 1")
+    start(ds=60, dx=30, al="dir")            # a write the driver refuses
+    check("alertled: refused write -> state refused1, logged once over several evaluations",
+          wait_for(lambda: st().get("alert_led") == "refused1") and (settle(2.5) or nlog("the driver refused 1") == R0 + 1), str((st().get("alert_led"), nlog("the driver refused 1") - R0)))
+    rc("stop"); time.sleep(0.3)
+
 SC = {"auto": sc_auto, "dsmode": sc_dsmode, "alarm": sc_alarm, "alarmnotify": sc_alarmnotify, "unreadable": sc_unreadable, "manual": sc_manual, "nostop": sc_nostop,
-      "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds, "blink": sc_blink, "drive": sc_drive}
+      "linked": sc_linked, "nomod": sc_nomod, "reassert": sc_reassert, "stopseq": sc_stopseq, "leds": sc_leds, "blink": sc_blink, "drive": sc_drive, "alertled": sc_alertled}
 for name, fn in SC.items():
     if ONLY and name not in ONLY: continue
     print(f"# scenario {name}", flush=True)
