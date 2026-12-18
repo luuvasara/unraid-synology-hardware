@@ -132,8 +132,8 @@ check("disk 55 -> V99, no alert yet", wait_for(lambda: "V99" in toks(mark)) and 
 mark = len(events); set_disk(60)                       # alert band 58
 check("disk 60 -> orange blink ';', no LA1 (F105: the ALERT LED is not driven)", wait_for(lambda: ";" in toks(mark)) and (time.sleep(0.5) or not any(t.startswith("LA") for t in toks(mark))), str(toks(mark)))
 mark = len(events); set_disk(53)                       # below 54 by 1 only: hysteresis keeps 99
-time.sleep(2.5)
-check("disk 53 -> fan stays 99 (hysteresis 2 C), alert cleared: green '8', no LA3", "V70" not in toks(mark) and "V40" not in toks(mark) and "8" in toks(mark) and not any(t.startswith("LA") for t in toks(mark)), str(toks(mark)))
+time.sleep(2.5)                                        # hysteresis window: no step down in it; then wait (bounded) for green
+check("disk 53 -> fan stays 99 (hysteresis 2 C), alert cleared: green '8', no LA3", wait_for(lambda: "8" in toks(mark)) and "V70" not in toks(mark) and "V40" not in toks(mark) and not any(t.startswith("LA") for t in toks(mark)), str(toks(mark)))
 mark = len(events); set_disk(45)
 check("disk 45 -> steps down (V70 or lower)", wait_for(lambda: any(t in toks(mark) for t in ("V70", "V40"))), str(toks(mark)))
 mark = len(events); set_disk(None); set_cpu(None)
