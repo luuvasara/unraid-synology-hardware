@@ -273,7 +273,7 @@ function synohw_hw_absent(array $p, array $cpu): array {
     ['CPU thermal-throttle counters', $throttle, 'no cpu*/thermal_throttle', 'Not exposed for this CPU by this kernel (#5).'],
     ['Board fans, voltages, board temperatures', !array_diff($hw, ['coretemp', 'acpitz', 'synology_dx', '']), 'hwmon: ' . (implode(', ', array_filter($hw)) ?: 'none'), 'No Super-IO chip; the fan is driven by the MCU on ttyS1 and has no tach reading (#34). The hwmon synology_dx (DX1215 fan alarms and level, synology-dx module) has no speed or voltage either.'],
     ['Hardware watchdog', $empty($p['watchdog']), 'no /sys/class/watchdog entries', 'The BIOS has a WDAT table but no wdat_wdt / iTCO_wdt module ships with Unraid (#35). The plugin\'s cron watchdog only restarts its daemon.'],
-    ['LEDs / GPIO as kernel devices', $empty($p['leds']) && $empty($p['gpio']), 'no /sys/class/leds, /sys/class/gpio entries', 'Status, power and alert LEDs are MCU commands on ttyS1 (#39); the DX1215 LEDs are PMP GPIO (needs the synology-dx module).'],
+    ['LEDs / GPIO as kernel devices', $empty($p['leds']) && $empty($p['gpio']), 'no /sys/class/leds, /sys/class/gpio entries', 'Status and power LEDs are MCU commands on ttyS1 (#39); the front ALERT LED is not driven by this plugin on the DS2415+ yet; the DX1215 LEDs are PMP GPIO (needs the synology-dx module).'],
     ['Power supply telemetry', true, 'no PMBus seen', 'The DS2415+ PSU has no telemetry on any visible bus; DX1215 PSU status only via PMP GPIO (#40): two raw bits, shown in the DX1215 section with the synology-dx module (polarity unknown).'],
     ['MCU firmware version', synohw_mcu_only_k3($p), 'no byte other than K / 3 since the daemon started', 'The daemon sends O (MICROP_VERSION_REPORT) at start; the MCU has never sent anything but K and 3 (#41). See the MCU byte table.'],
     ['Reason of the last boot', true, 'not recorded', 'No watchdog status bit and no pstore content to read it from (#42).'],
@@ -288,7 +288,7 @@ function synohw_hw_collect(array $p): array {
   return ['now' => $p['now'], 'p' => $p, 'disks' => $disks['list'], 'sys' => synohw_hw_system($p), 'cpu' => $cpu, 'pci' => synohw_hw_pci($p),
           'ata' => synohw_hw_ata($p, $disks['list']), 'smart' => synohw_hw_smart($p), 'net' => synohw_hw_net($p), 'usb' => synohw_hw_usb($p),
           'absent' => synohw_hw_absent($p, $cpu), 'macs' => synohw_ports($p), 'mcu' => synohw_kv("{$p['run']}/mcu") ?? [],
-          'temps' => synohw_cpu($p), 'cfg' => synohw_kv($p['cfg']) ?? [], 'model' => synohw_models($p, synohw_dx($p))];   // model: 2026.10.25j
+          'temps' => synohw_cpu($p), 'cfg' => synohw_cfg_read($p['cfg']), 'model' => synohw_models($p, synohw_dx($p))];   // model: 2026.10.25j
 }
 
 /* ---------------- rendering ---------------- */

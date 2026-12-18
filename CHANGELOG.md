@@ -2,6 +2,12 @@
 
 Copied by the build from the <CHANGES> block of synology-hardware.plg; edit the .plg, not this file.
 
+## 2026.12.18b
+- Settings: a yes or no that the settings file holds as "1" or as an empty value is read as yes or no again, by the daemon and by the pages. Unraid's Apply stores an unquoted yes or no that way, and the first version of the plugin wrote its settings file without quotes. Until now the daemon ignored such a line and used the built-in default, so "Power off in the SHUTDOWN band" set to yes could stay off, and "Real MACs from the DOM" set to no could stay on. The same goes for on and off in AC_RECOVERY and WOL.
+- Settings: the update writes the settings file once more with every value in quotes, so the next Apply keeps it. The file before that is kept next to it as synology-hardware.cfg.bak. Nothing is written when the file is already in that form.
+- Status LED: in the ALERT band the STATUS LED blinks orange, as before. The front ALERT LED is not driven by the plugin on the DS2415+ yet, and the pages say so. The DSM bytes LA1, LA2 and LA3 are no longer sent and no longer allowed: on a DS2415+ the ALERT LED stayed dark for LA1 and LA3.
+- After updating, reload an open Synology Hardware page. Nothing else needs restarting: the update restarts the daemon itself.
+
 ## 2026.12.18a
 - The companion plugin is now called Synology Expansion (was Synology Expansion Unit Driver): the DS2415+ and DX1215 tabs, the About tab and the install message use the new name.
 - The author is luuvasara, on the Plugins page (was "synology-hardware project") and on the About tab ("Synology Hardware is by luuvasara.").

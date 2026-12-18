@@ -82,6 +82,32 @@ function synohw_kv(string $file): ?array {
   return $out;
 }
 
+/* F107 (2026.12.18b): every Apply goes through Unraid's /update.php, which re-reads this cfg with parse_ini_file() in its
+ * normal mode and writes every key back quoted (update.php:82, :102-103): an UNQUOTED yes/on/true comes back as "1", no/off/
+ * false as "". The daemon reads those spellings as yes/no (on/off for AC_RECOVERY and WOL; synohw_cfg_fix in
+ * scripts/synohw-lib.sh), and so do the pages, so a form shows what the daemon uses. Any key whose default (in $defaults)
+ * is yes or no counts as a yes/no key too. Every other value is returned as stored. */
+const SYNOHW_CFG_YESNO = ['BEEP_ON_START', 'SHUTDOWN_ACTION', 'MACFIX', 'DEBUG', 'LED_HEALTH', 'MAIN_BADGES', 'AVR54_FIXED'];
+const SYNOHW_CFG_ONOFF = ['AC_RECOVERY', 'WOL'];
+function synohw_cfg_bool(string $v): ?string {
+  $l = strtolower($v);
+  if (in_array($l, ['yes', '1', 'true', 'on'], true)) return 'yes';
+  if (in_array($l, ['no', '', '0', 'false', 'off'], true)) return 'no';
+  return null;
+}
+function synohw_cfg_fix(array $cfg, array $defaults = []): array {
+  foreach ($cfg as $k => $v) {
+    $oo = in_array($k, SYNOHW_CFG_ONOFF, true);
+    $yn = !$oo && (in_array($k, SYNOHW_CFG_YESNO, true) || in_array($defaults[$k] ?? null, ['yes', 'no'], true));
+    if (!$oo && !$yn) continue;
+    if ($oo && in_array((string)$v, ['keep', 'on', 'off'], true)) continue;
+    $b = synohw_cfg_bool((string)$v);
+    if ($b !== null) $cfg[$k] = $oo ? ($b === 'yes' ? 'on' : 'off') : $b;
+  }
+  return $cfg;
+}
+function synohw_cfg_read(string $file): array { return synohw_cfg_fix(synohw_kv($file) ?? []); }
+
 function synohw_read(string $f): string { return (is_file($f) && is_readable($f)) ? trim((string)@file_get_contents($f)) : ''; }
 
 /* highest step whose threshold is <= t (no hysteresis): [threshold, duty] */
@@ -304,7 +330,7 @@ function synohw_collect(array $p): array {
   return [
     'now' => $p['now'],
     'daemon' => synohw_daemon($p),
-    'cfg' => synohw_kv($p['cfg']) ?? [],
+    'cfg' => synohw_cfg_read($p['cfg']), 'cfg_raw' => synohw_kv($p['cfg']) ?? [],
     'disks' => synohw_disks($p),
     'unraid' => synohw_unraid_thresholds($p),
     'cpu' => synohw_cpu($p),
@@ -384,7 +410,7 @@ function synohw_daemon_rows(array $s): array {
       . synohw_h($st['ka_count'] ?? 0) . ' sent since start, ' . synohw_h($st['ka_fail'] ?? 0) . ' write failures, interval ' . synohw_h($st['keepalive_sec'] ?? '?') . ' s'
       . (!$d['running'] ? ' <span class="grey-text">(last known; daemon not running)</span>' : '');
     $alert = ($st['alert'] ?? '0') === '1';
-    $r['Status LED'] = $alert ? '<span class="orange-text">ALERT band: orange blinking (;) and alert LED on (LA1)</span>' : 'green steady (8), alert LED off (LA3 when an alert clears)';
+    $r['Status LED'] = $alert ? '<span class="orange-text">ALERT band: orange blinking (;)</span>' : 'green steady (8)';
   } else {
     $r['Daemon state'] = '<span class="grey-text">no state file yet (/var/run/synology-hardware/state is written after the first evaluation, within ' . synohw_h($s['daemon']['effective']['CPU_PERIOD'] ?? 30) . ' s of start)</span>';
   }
@@ -611,13 +637,15 @@ function synohw_render_sys(array $s): string {
 
 /* the settings the running daemon actually uses vs the saved cfg */
 function synohw_render_cfgdiff(array $s): string {
-  $eff = $s['daemon']['effective'] ?? []; $cfg = $s['cfg'];
+  $eff = $s['daemon']['effective'] ?? []; $cfg = $s['cfg']; $raw = $s['cfg_raw'] ?? [];
   if (!$eff) return '<p class="grey-text">The daemon has not written /var/run/synology-hardware/effective yet (it does at start).</p>';
   $o = '<table class="unraid synohw-kv"><thead><tr><td>Key</td><td>Daemon uses</td><td>Saved in synology-hardware.cfg</td></tr></thead><tbody>';
   foreach ($eff as $k => $v) {
     $sv = $cfg[$k] ?? null;
     $diff = $sv !== null && $sv !== $v;
+    $rv = $raw[$k] ?? null;
     $o .= '<tr><td>' . synohw_h($k) . '</td><td>' . synohw_h($v) . '</td><td>' . ($sv === null ? '<span class="grey-text">not set (default)</span>' : synohw_h($sv))
+       . ($rv !== null && $rv !== $sv ? ' <span class="grey-text">(stored as "' . synohw_h($rv) . '": an Apply turned an unquoted ' . synohw_h($sv) . ' into that; read as ' . synohw_h($sv) . ', the next plugin install writes it back quoted)</span>' : '')
        . ($diff ? ' <span class="orange-text">differs: not applied yet, or refused by the parser (see syslog "cfg: ignoring")</span>' : '') . '</td></tr>';
   }
   return $o . '</tbody></table>';
@@ -827,7 +855,7 @@ function synohw_history_series(array $p, int $range, int $since = 0): array {
 function synohw_graph_meta(array $p): array {
   $disks = synohw_disks($p);
   $st = synohw_kv("{$p['run']}/state") ?? [];
-  $mode = in_array($st['mode'] ?? '', ['LOW', 'HIGH'], true) ? $st['mode'] : ((synohw_kv($p['cfg']) ?? [])['FAN_MODE'] ?? 'LOW');
+  $mode = in_array($st['mode'] ?? '', ['LOW', 'HIGH'], true) ? $st['mode'] : (synohw_cfg_read($p['cfg'])['FAN_MODE'] ?? 'LOW');
   if (!isset(SYNOHW_TABLES[$mode])) $mode = 'LOW';
   $first = 0;
   foreach (synohw_tail_lines("{$p['run']}/history", SYNOHW_GRAPH_BYTES) as $l) {   // oldest sample still in the file

@@ -55,7 +55,7 @@ _(Fan table)_ (FAN_MODE):
 :synohw_fan_mode_plug:
 > **What it does.** Chooses which of the two fan tables that Synology ships for the DS2415+ the daemon follows. Both are in DSM's own `scemd.xml`, captured from this unit's DSM 7.1.1 (`capture/2026-10-23/bin/usr/syno/etc.defaults/scemd.xml`). The plugin copies them, it does not invent a curve. The values in °C are temperatures at or above which a row applies:
 >
-> - **LOW** (`DUAL_MODE_LOW`, scemd.xml:17-29): disk from 0 / 46 / 50 / 54 °C &rarr; 20 / 40 / 70 / 99 %; disk ALERT 58 °C (LEDs, fan stays 99 %); disk SHUTDOWN band 61 °C.
+> - **LOW** (`DUAL_MODE_LOW`, scemd.xml:17-29): disk from 0 / 46 / 50 / 54 °C &rarr; 20 / 40 / 70 / 99 %; disk ALERT 58 °C (status LED orange blinking, fan stays 99 %); disk SHUTDOWN band 61 °C.
 > - **HIGH** (`DUAL_MODE_HIGH`, scemd.xml:3-15): disk from 0 / 41 / 45 / 49 °C &rarr; 20 / 40 / 70 / 99 %; disk ALERT 53 °C; disk SHUTDOWN band 61 °C.
 > - **CPU, same in both:** from 0 / 65 / 85 °C &rarr; 20 / 70 / 99 %; CPU ALERT 85 °C; CPU SHUTDOWN band 95 °C.
 >
@@ -65,7 +65,7 @@ _(Fan table)_ (FAN_MODE):
 >
 > CPU input = the hottest `coretemp` sensor in `/sys/class/hwmon`. Duty = the higher of the two results. One input unreadable: at least 70 % (the plugin's "MIDDLE" floor). Both unreadable: 99 % ("FULL"). The daemon steps down only when the temperature is 2 °C below the row it is on (every scemd row has `threshold="2"`). It reads the CPU every 30 s (scemd `period="30"`) and disks.ini and devs.ini every 60 s (scemd uses `period="300"` for disks; the files cost nothing to read).
 >
-> **Bytes sent.** `V<nn>` (fan duty in %, e.g. `V20`, `V99`) whenever the result changes and again every 300 s in case the MCU was reset; `W20` once at start (PWM 20 Hz: every row says `NN%20hz`). In the ALERT band `;` (status LED orange blinking) and `LA1` (alert LED on); when it clears `8` (green) and `LA3`. All measured under DSM on this unit (`research/2026-10-23-microp-commands.md`).
+> **Bytes sent.** `V<nn>` (fan duty in %, e.g. `V20`, `V99`) whenever the result changes and again every 300 s in case the MCU was reset; `W20` once at start (PWM 20 Hz: every row says `NN%20hz`). In the ALERT band `;` (status LED orange blinking); when it clears `8` (green). The front ALERT LED is not driven by the plugin on the DS2415+ yet (the STATUS LED shows the band). All measured under DSM on this unit (`research/2026-10-23-microp-commands.md`).
 >
 > **Default LOW, and why.** It is the quieter of Synology's two tables for this model. The plugin README and design notes call LOW "the DSM default"; nothing captured from DSM proves which table DSM picks out of the box (`synoinfo.conf:180` only says `support_fan_adjust_dual_mode="yes"`), so treat that as not verified.
 >
@@ -236,7 +236,7 @@ _(Orange bay LED from disk health)_ (LED_HEALTH):
   </span>
 
 :synohw_apply_plug:
-> Apply saves the form into `/boot/config/plugins/synology-hardware/synology-hardware.cfg` (Unraid's `/update.php`, which keeps keys that are not in this form, `update.php:82`) and runs `scripts/synohw-apply`: `rc.synology-hardware macfix` (udev rule per MACFIX), `rc.synology-hardware restart` (stop sends `V99` `t`; start sends `u 4 8 W20` [`2`] [`q`/`p`] [`l`/`k`] `O`), then status. The cfg is parsed as KEY=value lines and never executed; only known keys with valid values are used, everything else is logged as "cfg: ignoring".
+> Apply saves the form into `/boot/config/plugins/synology-hardware/synology-hardware.cfg` (Unraid's `/update.php`, which keeps keys that are not in this form, `update.php:82`) and runs `scripts/synohw-apply`: `rc.synology-hardware macfix` (udev rule per MACFIX), `rc.synology-hardware restart` (stop sends `V99` `t`; start sends `u 4 8 W20` [`2`] [`q`/`p`] [`l`/`k`] `O`), then status. The cfg is parsed as KEY=value lines and never executed; only known keys with valid values are used, everything else is logged as "cfg: ignoring". On a yes/no key, `1` and an empty value are read as yes and no: that is how `update.php` stores an unquoted yes or no (it re-reads the file with PHP `parse_ini_file`, `update.php:82`), and the plugin install writes such lines back quoted.
 :end
 </form>
 

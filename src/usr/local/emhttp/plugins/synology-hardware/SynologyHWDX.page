@@ -89,6 +89,6 @@ _(DX1215 manual level)_ (DX_LEVEL):
   </span>
 
 :synohw_apply_plug:
-> Apply saves the form into `/boot/config/plugins/synology-hardware/synology-hardware.cfg` (Unraid's `/update.php`, which keeps keys that are not in this form, `update.php:82`) and runs `scripts/synohw-apply`: `rc.synology-hardware macfix` (udev rule per MACFIX), `rc.synology-hardware restart` (stop sends `V99` `t`; start sends `u 4 8 W20` [`2`] [`q`/`p`] [`l`/`k`] `O`), then status. The cfg is parsed as KEY=value lines and never executed; only known keys with valid values are used, everything else is logged as "cfg: ignoring".
+> Apply saves the form into `/boot/config/plugins/synology-hardware/synology-hardware.cfg` (Unraid's `/update.php`, which keeps keys that are not in this form, `update.php:82`) and runs `scripts/synohw-apply`: `rc.synology-hardware macfix` (udev rule per MACFIX), `rc.synology-hardware restart` (stop sends `V99` `t`; start sends `u 4 8 W20` [`2`] [`q`/`p`] [`l`/`k`] `O`), then status. The cfg is parsed as KEY=value lines and never executed; only known keys with valid values are used, everything else is logged as "cfg: ignoring". On a yes/no key, `1` and an empty value are read as yes and no: that is how `update.php` stores an unquoted yes or no (it re-reads the file with PHP `parse_ini_file`, `update.php:82`), and the plugin install writes such lines back quoted.
 :end
 </form>

@@ -21,15 +21,15 @@ export SYNOHW_TEST_SYSLOG=$SCRATCH/syslog SYNOHW_RUN=$SCRATCH/run
 # --- allow-list ---
 ( . "$S/synohw-lib.sh"
   e=0
-  for c in u t 4 5 6 7 8 9 : ';' 2 O q p l k s r LA1 LA3 LE2 W20 V20 V99 V10; do synohw_safe "$c" || { echo "should allow '$c'"; e=1; }; done
-  for c in 1 C 3 V V5 V05 V00 V100 W21 W10 LA4 LA LAA X '' 'u4' 'ut' M P Q = $'\n' 'V9a' '5 7'; do synohw_safe "$c" && { echo "should REFUSE '$c'"; e=1; }; done
-  exit $e ) && ok "allow-list accepts measured commands, refuses 1/C/3/V<10/odd input" || bad allow-list
+  for c in u t 4 5 6 7 8 9 : ';' 2 O q p l k s r LE2 W20 V20 V99 V10; do synohw_safe "$c" || { echo "should allow '$c'"; e=1; }; done
+  for c in 1 C 3 V V5 V05 V00 V100 W21 W10 LA1 LA2 LA3 LA4 LA LAA X '' 'u4' 'ut' M P Q = $'\n' 'V9a' '5 7'; do synohw_safe "$c" && { echo "should REFUSE '$c'"; e=1; }; done
+  exit $e ) && ok "allow-list accepts measured commands, refuses 1/C/3/V<10/odd input and LA1-LA3 (F105: no effect on the DS2415+ ALERT LED, LA2 holds the buzzer byte)" || bad allow-list
 
 # --- exact bytes via a plain file as fake tty ---
 ( . "$S/synohw-lib.sh"; SYNOHW_TEST_SYSLOG=$SCRATCH/l; SYNOHW_GAP=0
-  exec 3>"$SCRATCH/wire"; synohw_send u; synohw_send V50; synohw_send LA1; synohw_send 1; synohw_send C; synohw_send V05; exec 3>&-
-  [ "$(cat "$SCRATCH/wire")" = "uV50LA1" ] ) && ok "synohw_send writes exactly 'uV50LA1'; '1','C','V05' never written" || bad send-bytes
-grep -c '^synology-hardware: REFUSED' "$SCRATCH/l" | grep -qx 3 && ok "3 refusals logged to syslog via 'logger -t synology-hardware'" || bad refusal-log
+  exec 3>"$SCRATCH/wire"; synohw_send u; synohw_send V50; synohw_send 8; synohw_send 1; synohw_send C; synohw_send V05; synohw_send LA1; exec 3>&-
+  [ "$(cat "$SCRATCH/wire")" = "uV508" ] ) && ok "synohw_send writes exactly 'uV508'; '1','C','V05','LA1' never written" || bad send-bytes
+grep -c '^synology-hardware: REFUSED' "$SCRATCH/l" | grep -qx 4 && ok "4 refusals logged to syslog via 'logger -t synology-hardware'" || bad refusal-log
 
 # --- cfg parser: values from the webGui are data, never code ---
 cat >"$SCRATCH/cfg1" <<'CFG'
@@ -48,6 +48,61 @@ sed -i 's/\\r$/\r/' "$SCRATCH/cfg1"
     && [ -z "${EVIL_KEY:-}" ] && [ ! -e PWNED ] && [ ! -e PWNED2 ] ) \
   && grep -q "ignoring MACFIX=" "$SCRATCH/l2" && grep -q "ignoring EVIL_KEY=" "$SCRATCH/l2" \
   && ok "cfg: quoted/CRLF values parsed, \$(..)/backtick values and unknown keys ignored + logged, nothing executed" || bad cfg-parser
+
+# --- cfg F107 (2026.12.18b): Unraid's update.php turns an unquoted yes/no into 1/empty; daemon, post-install and pages read it back ---
+( . "$S/synohw-lib.sh"; e=0
+  for kv in MACFIX=1:yes MACFIX=:no MACFIX=true:yes MACFIX=TRUE:yes MACFIX=on:yes MACFIX=0:no MACFIX=false:no MACFIX=off:no MACFIX=Yes:yes \
+            SHUTDOWN_ACTION=1:yes BEEP_ON_START=:no DEBUG=1:yes LED_HEALTH=:no MAIN_BADGES=0:no AVR54_FIXED=1:yes \
+            AC_RECOVERY=1:on AC_RECOVERY=:off WOL=1:on WOL=0:off WOL=yes:on; do
+    k=${kv%%=*}; r=${kv#*=}; v=${r%:*}; want=${r##*:}
+    synohw_cfg_fix "$k" "$v" && [ "$REPLY" = "$want" ] || { echo "fix $k='$v' -> '$REPLY' (want $want)"; e=1; }; done
+  for kv in MACFIX=2 MACFIX=maybe FAN_MODE=1 FAN_MODE= DS_MODE=1 DX_LEVEL= KEEPALIVE_SEC= KEEPALIVE_SEC=on AC_RECOVERY=2 EVIL_KEY=1; do
+    synohw_cfg_fix "${kv%%=*}" "${kv#*=}" && { echo "should not fix $kv (-> $REPLY)"; e=1; }; done
+  exit $e ) && ok "cfg F107: 1/true/on -> yes, empty/0/false/off -> no on every yes/no key (any case), 1/empty -> on/off on AC_RECOVERY/WOL; no other key or value is changed" || bad "cfg F107 fix"
+# the cfg found on the DS2415+ on 2026-12-18 (read-only): three yes/no keys mangled by an Apply, AVR54_FIXED (added quoted) intact
+printf 'FAN_MODE="LOW"\nKEEPALIVE_SEC="10"\nBEEP_ON_START=""\nAC_RECOVERY="keep"\nWOL="keep"\nSHUTDOWN_ACTION=""\nMACFIX="1"\nAVR54_FIXED="yes"\n' >"$SCRATCH/cfg-unit"
+( . "$S/synohw-lib.sh"; SYNOHW_TEST_SYSLOG=$SCRATCH/l-unit SYNOHW_CFG=$SCRATCH/cfg-unit synohw_load_cfg
+  [ "$BEEP_ON_START $SHUTDOWN_ACTION $MACFIX" = "no no yes" ] ) && ! grep -q 'ignoring' "$SCRATCH/l-unit" \
+  && [ "$(grep -c "cfg: reading .* as '" "$SCRATCH/l-unit")" = 3 ] \
+  && ok "cfg F107: the DS2415+ cfg (BEEP_ON_START=\"\" SHUTDOWN_ACTION=\"\" MACFIX=\"1\") is read as no/no/yes, 3 'reading' lines, no 'ignoring'" || { cat "$SCRATCH/l-unit"; bad "cfg F107 unit"; }
+# Apply round trip: the first version's unquoted default cfg (Synology repo 96c8b0c) with SHUTDOWN_ACTION and AC_RECOVERY changed
+# by hand, then an Apply on the DX form (update.php: parse_ini_file + quoted write, tests/update_sim.php) -> what the daemon uses
+printf 'FAN_MODE=LOW\nKEEPALIVE_SEC=10\nBEEP_ON_START=no\nAC_RECOVERY=on\nWOL=off\nSHUTDOWN_ACTION=yes\nMACFIX=yes\nDEBUG=no\n' >"$SCRATCH/cfg-old"
+cp "$SCRATCH/cfg-old" "$SCRATCH/cfg-apply"
+php "$T/update_sim.php" "$SCRATCH/cfg-apply" DX_MODE=AUTO DX_LEVEL=low LED_HEALTH=yes; rc=$?
+[ $rc = 0 ] && grep -qx 'MACFIX="1"' "$SCRATCH/cfg-apply" && grep -qx 'BEEP_ON_START=""' "$SCRATCH/cfg-apply" && grep -qx 'AC_RECOVERY="1"' "$SCRATCH/cfg-apply" \
+  && ok "cfg F107 control: an Apply (update.php's parse_ini_file + quoted write) turns unquoted yes/no/on/off into \"1\"/\"\"" || { cat "$SCRATCH/cfg-apply"; bad "update.php simulation"; }
+( . "$S/synohw-lib.sh"; SYNOHW_TEST_SYSLOG=$SCRATCH/l-apply SYNOHW_CFG=$SCRATCH/cfg-apply synohw_load_cfg
+  [ "$BEEP_ON_START $AC_RECOVERY $WOL $SHUTDOWN_ACTION $MACFIX $DEBUG $FAN_MODE $KEEPALIVE_SEC $DX_MODE $DX_LEVEL $LED_HEALTH" = "no on off yes yes no LOW 10 AUTO low yes" ] ) \
+  && ! grep -q ignoring "$SCRATCH/l-apply" \
+  && ok "cfg F107: after that Apply the daemon uses what the old file said (SHUTDOWN_ACTION yes, AC_RECOVERY on, WOL off, MACFIX yes, BEEP_ON_START no)" || { cat "$SCRATCH/l-apply"; bad "cfg F107 apply"; }
+# post-install normalisation: rewrites once (quoted, unknown and refused lines kept as they are, .bak = old file), then nothing
+N=$SCRATCH/norm; mkdir -p "$N"
+{ cat "$SCRATCH/cfg-apply"; printf 'SOME_FUTURE_KEY=maybe\nFAN_MODE_TYPO=x\nDS_DUTY="5"\n'; } >"$N/synology-hardware.cfg"; cp "$N/synology-hardware.cfg" "$N/before"
+( . "$S/synohw-lib.sh"; synohw_cfg_normalise "$N/synology-hardware.cfg"; r=$?; echo "$SYNOHW_NORM_CHANGED" >"$N/changed"; exit $r ); rc=$?
+want=$(printf 'FAN_MODE="LOW"\nKEEPALIVE_SEC="10"\nBEEP_ON_START="no"\nAC_RECOVERY="on"\nWOL="off"\nSHUTDOWN_ACTION="yes"\nMACFIX="yes"\nDEBUG="no"\nDX_MODE="AUTO"\nDX_LEVEL="low"\nLED_HEALTH="yes"\nSOME_FUTURE_KEY=maybe\nFAN_MODE_TYPO=x\nDS_DUTY="5"')
+[ $rc = 2 ] && [ "$(cat "$N/synology-hardware.cfg")" = "$want" ] && cmp -s "$N/before" "$N/synology-hardware.cfg.bak" \
+  && grep -q 'MACFIX="1"' "$N/changed" && ! grep -q 'FAN_MODE=' "$N/changed" && [ -z "$(ls -A "$N" | grep '^\.')" ] \
+  && ok "cfg F107 post-install: yes/no written back quoted (\"1\"->\"yes\", \"\"->\"no\", \"1\"->\"on\"), unknown keys and refused values kept as they were, .bak = the old file, no temp file left" || { cat "$N/synology-hardware.cfg" "$N/changed"; bad "cfg F107 normalise"; }
+cp "$N/synology-hardware.cfg" "$N/after1"; touch -d '2026-01-01' "$N/synology-hardware.cfg.bak"
+( . "$S/synohw-lib.sh"; synohw_cfg_normalise "$N/synology-hardware.cfg" ); rc=$?
+[ $rc = 0 ] && cmp -s "$N/after1" "$N/synology-hardware.cfg" && [ "$(date -r "$N/synology-hardware.cfg.bak" +%F)" = 2026-01-01 ] \
+  && ok "cfg F107 post-install: a second run changes nothing (rc 0, .bak not rewritten)" || bad "cfg F107 normalise twice"
+php "$T/update_sim.php" "$N/synology-hardware.cfg" DX_MODE=AUTO; rc=$?
+[ $rc = 0 ] && grep -qx 'SHUTDOWN_ACTION="yes"' "$N/synology-hardware.cfg" && grep -qx 'MACFIX="yes"' "$N/synology-hardware.cfg" && grep -qx 'AC_RECOVERY="on"' "$N/synology-hardware.cfg" && grep -qx 'BEEP_ON_START="no"' "$N/synology-hardware.cfg" \
+  && ok "cfg F107: after the post-install rewrite an Apply keeps yes/no/on/off as they are" || { cat "$N/synology-hardware.cfg"; bad "cfg F107 apply after normalise"; }
+# failure path: the rename fails -> rc 1, file unchanged, temp file removed
+mkdir -p "$N/stub"; printf '#!/bin/sh\nexit 1\n' >"$N/stub/mv"; chmod +x "$N/stub/mv"; printf 'MACFIX=yes\n' >"$N/f2.cfg"
+( PATH=$N/stub:$PATH; . "$S/synohw-lib.sh"; synohw_cfg_normalise "$N/f2.cfg" ); rc=$?
+[ $rc = 1 ] && [ "$(cat "$N/f2.cfg")" = MACFIX=yes ] && [ -z "$(ls -A "$N" | grep '^\.f2')" ] \
+  && ok "cfg F107 post-install: a failed rename leaves the cfg unchanged, rc 1, no temp file" || { ls -A "$N"; bad "cfg F107 normalise failure"; }
+# post-install as a whole: rewrites the old cfg once and logs it
+D=$SCRATCH/pi107; mkdir -p "$D/cfg"; cp "$SCRATCH/cfg-apply" "$D/cfg/synology-hardware.cfg"
+SYNOHW_TEST_SYSLOG=$D/syslog SYNOHW_TTY=$D/nottyS1 SYNOHW_CFGDIR=$D/cfg SYNOHW_DIR=$S SYNOHW_OLD_CFGDIR=/nonexistent SYNOHW_OLD_RC=/nonexistent SYNOHW_K_PATH=/nonexistent SYNOHW_RC_PATH=/bin/true SYNOHW_CRON_FILE=/proc/nonexistent/c SYNOHW_PLUGIN_LINK=$D/nolink \
+  SYNOHW_UPDATE_CRON=/bin/false SYNOHW_CRON_WAIT=1 SYNOHW_DETACH=no "$S/synohw-postinstall" >"$D/out" 2>&1; rc=$?
+[ $rc = 0 ] && grep -qx 'MACFIX="yes"' "$D/cfg/synology-hardware.cfg" && grep -qx 'SHUTDOWN_ACTION="yes"' "$D/cfg/synology-hardware.cfg" && cmp -s "$SCRATCH/cfg-apply" "$D/cfg/synology-hardware.cfg.bak" \
+  && grep -q 'wrote the settings with quoted values (was: .*MACFIX="1"' "$D/syslog" \
+  && ok "cfg F107: post-install rewrites a mangled cfg quoted, keeps the .bak and logs the old lines" || { cat "$D/out" "$D/syslog"; bad "cfg F107 post-install"; }
 
 # --- cfg (2026.10.25h): fan mode keys ---
 ( . "$S/synohw-lib.sh"; e=0
@@ -197,8 +252,8 @@ SYNOHW_TEST_SYSLOG=$D/syslog SYNOHW_TTY=$D/nottyS1 SYNOHW_CFGDIR=$D/cfg SYNOHW_C
 printf '# old seeded comment\nFAN_MODE=HIGH\n' >"$D/cfg/synology-hardware.cfg"
 SYNOHW_TEST_SYSLOG=$D/syslog SYNOHW_TTY=$D/nottyS1 SYNOHW_CFGDIR=$D/cfg SYNOHW_DIR=$S SYNOHW_OLD_CFGDIR=/nonexistent SYNOHW_OLD_RC=/nonexistent SYNOHW_K_PATH=/nonexistent SYNOHW_RC_PATH=/bin/false SYNOHW_CRON_FILE=/proc/nonexistent/c SYNOHW_PLUGIN_LINK=$D/nolink \
   SYNOHW_UPDATE_CRON=/bin/false SYNOHW_CRON_WAIT=1 SYNOHW_DETACH=no "$S/synohw-postinstall" >/dev/null 2>&1; rc=$?
-[ $rc = 0 ] && [ "$(cat "$D/cfg/synology-hardware.cfg")" = FAN_MODE=HIGH ] && grep -q 'macfix returned 1' "$D/syslog" && grep -q 'cron install returned 1' "$D/syslog" \
-  && ok "post-install: rc script and cron install failing -> still exit 0; old '#' cfg line stripped, user value kept" || bad postinstall-fail
+[ $rc = 0 ] && [ "$(cat "$D/cfg/synology-hardware.cfg")" = 'FAN_MODE="HIGH"' ] && grep -q 'macfix returned 1' "$D/syslog" && grep -q 'cron install returned 1' "$D/syslog" \
+  && ok "post-install: rc script and cron install failing -> still exit 0; old '#' cfg line stripped, user value kept (written quoted, F107)" || bad postinstall-fail
 # 2026.10.25i: one-time migration from synology-hw: cfg + sweep results copied when missing (never overwritten), old daemon stopped
 M=$SCRATCH/mig; rm -rf "$M"; mkdir -p "$M/old" "$M/new"; printf 'FAN_MODE="HIGH"\nDX_MODE="MANUAL"\n' >"$M/old/synology-hw.cfg"
 echo a >"$M/old/sweep-20261025-1530.csv"; echo b >"$M/old/sweep-20261025-1530.txt"; echo keep >"$M/new/sweep-20261025-1600.csv"; echo old >"$M/old/sweep-20261025-1600.csv"

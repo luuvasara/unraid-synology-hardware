@@ -280,7 +280,7 @@ function synohw_render_ov_ds(array $s): string {
   if ($all && ($s['disk_box'][$all['device']]['box'] ?? '') === 'dx')
     $r['Fan table input'] = 'the hottest disk of both units: ' . synohw_h($all['name']) . ' ' . synohw_h($all['temp']) . '&nbsp;&deg;C ' . synohw_badge('dx', $s);
   $alert = ($st['alert'] ?? '0') === '1';
-  $r['Front LEDs'] = !$st ? '<span class="grey-text">unknown (no state file)</span>' : ($alert ? synohw_orb('yellow') . '<span class="orange-text">status orange blinking, alert LED on (ALERT band)</span>' : synohw_orb('green') . 'status green steady, alert LED off');
+  $r['Front LEDs'] = !$st ? '<span class="grey-text">unknown (no state file)</span>' : ($alert ? synohw_orb('yellow') . '<span class="orange-text">status orange blinking (ALERT band)</span>' : synohw_orb('green') . 'status green steady') . ' &middot; the ALERT LED is not driven by this plugin on the DS2415+ yet';
   $d = $s['daemon'];
   $r['Health'] = ($d['running'] ? synohw_orb('green') . 'daemon' : synohw_orb('red') . 'daemon not running') . ' &nbsp; ' . ($d['tty'] ? synohw_orb('green') . 'ttyS1' : synohw_orb('red') . 'ttyS1 missing')
     . ($st ? ' &nbsp; ' . (((int)$s['now'] - (int)($st['ka_at'] ?? 0)) <= 3 * (int)($st['keepalive_sec'] ?? 10) + 5 && $d['running'] ? synohw_orb('green') : synohw_orb('yellow')) . 'keepalive ' . synohw_h(synohw_age($s['now'], (int)($st['ka_at'] ?? 0))) : '');
@@ -558,7 +558,7 @@ function synohw_render_diagram(array $s): string {
     $alert = ($st['alert'] ?? '0') === '1';
     $ports = $s['net']['ports'];
     $led = ['status' => [!$st ? 'synohw-led-off' : ($alert ? 'synohw-led-orange synohw-anim synohw-blink' : 'synohw-led-green'), 'STATUS LED: ' . (!$st ? 'unknown (no daemon state)' : ($alert ? 'orange, blinking (set by this plugin: ALERT band)' : 'green (set by this plugin)'))],
-            'alert' => [$alert ? 'synohw-led-red' : 'synohw-led-off', 'ALERT LED: ' . ($alert ? 'on (set by this plugin: ALERT band)' : 'off')],
+            'alert' => ['synohw-led-off', 'ALERT LED: not driven by this plugin on the DS2415+ yet; the STATUS LED shows the ALERT band'],
             'power' => ['synohw-led-blue-stroke', 'Power button: lit blue (the unit is running)'], 'win' => []];
     for ($i = 0; $i < 4; $i++) { $p = $ports[$i] ?? null; $up = synohw_port_up($p);
       $led['win'][$i] = [synohw_lan_led($p, $up), 'LAN' . ($i + 1) . ' LED: ' . ($up ? 'link' . (($sp = synohw_speed_txt($p)) !== '' ? " $sp" : '') : 'no link') . ($p ? ' (' . $p['nic'] . ', ' . synohw_lan_map($i, $p) . ')' : '')]; }
@@ -601,7 +601,7 @@ function synohw_render_diagram(array $s): string {
     if ($lanUp) $svg .= '<path d="M' . ($CX - 14) . ',' . min($lanUp) . ' V' . ($CY - 26) . '" class="synohw-wire"/>';
     $svg .= synohw_svg_text($CX - 18, $CY - 14, $lanUp ? 'LAN' . ($role !== '' ? ': ' . $role : '') : 'LAN: no port has a link', 'synohw-svg-label', 'end');
     // captions: what each panel shows, and what is not known
-    $svg .= synohw_svg_caption($fx + 4, $Y + $PH + 15, [['STATUS ' . (!$st ? 'unknown' : ($alert ? 'orange, blinking' : 'green')) . ' · ALERT ' . ($alert ? 'on' : 'off') . ' · power on', ''],
+    $svg .= synohw_svg_caption($fx + 4, $Y + $PH + 15, [['STATUS ' . (!$st ? 'unknown' : ($alert ? 'orange, blinking' : 'green')) . ' · ALERT not driven · power on', ''],
                                                     ['bays numbered as Synology does: 1 top left, row by row', 'synohw-svg-muted']])
       . synohw_svg_caption($rx + 4, $Y + $PH + 15, [[$duty ? "fans $duty % commanded (speed not measured)" : 'fans not controlled', ''],
                                                     [implode(' · ', $lanTxt), ''],

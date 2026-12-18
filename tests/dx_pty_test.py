@@ -299,7 +299,7 @@ def sc_dsmode():
     settle(2.5)
     check("ds manual: disk 52 C (LOW table would give 70 %) stays V30: the table rows do not apply in MANUAL", "V70" not in vs(m) and st().get("duty") == "30" and st().get("table_duty") == "70", str((vs(m), st().get("table_duty"))))
     m = len(events); set_disks(58, 30)
-    check("ds manual: disk 58 C (LOW ALERT band) -> V99, chosen alert, alert LEDs", wait_for(lambda: "V99" in vs(m) and st().get("chosen") == "alert" and "LA1" in toks(m)), str((vs(m), st().get("chosen"))))
+    check("ds manual: disk 58 C (LOW ALERT band) -> V99, chosen alert, status orange blink ';', no LA1 (F105)", wait_for(lambda: "V99" in vs(m) and st().get("chosen") == "alert" and ";" in toks(m)) and not any(t.startswith("LA") for t in toks(m)), str((vs(m), st().get("chosen"), toks(m))))
     m = len(events); set_disks("?", 30)
     check("ds manual: a spinning DS disk without a reading -> V70 floor (chosen floor)", wait_for(lambda: "V70" in vs(m) and st().get("chosen") == "floor"), str((vs(m), st().get("chosen"))))
     hl = open(f"{RUN}/history").read()
@@ -408,7 +408,7 @@ for name, fn in SC.items():
     except Exception as ex: check(f"scenario {name} raised", False, repr(ex))
 rc("stop"); rc("stop", e=env(f"{tmp}/absent-dx"))
 check("no 'stop' was ever written to fan_level", "stop" not in wv(), str(wv()))
-allowed = re.compile(r"^(?:[2,.4-9:;@ABlkqpsrutO]|LA[123]|LE[123]|W20|V[1-9]\d)$")
+allowed = re.compile(r"^(?:[2,.4-9:;@ABlkqpsrutO]|LE[123]|W20|V[1-9]\d)$")   # 2026.12.18b: no LA1-LA3 (F105)
 bad = [t for t in toks() if not allowed.match(t)]
 check("every MCU byte on the wire is allow-listed", not bad, str(bad))
 print("RESULT:", "ALL PASS" if not fails else f"{fails} FAILED")

@@ -16,7 +16,7 @@ function synohw_page(): array {
   static $d = null;
   if ($d !== null) return $d;
   $s = synohw_collect(synohw_paths());
-  return $d = ['s' => $s, 'live' => synohw_render_all($s), 'cfg' => array_merge(SYNOHW_CFG_DEFAULTS, $s['cfg'])];
+  return $d = ['s' => $s, 'live' => synohw_render_all($s), 'cfg' => synohw_cfg_fix(array_merge(SYNOHW_CFG_DEFAULTS, $s['cfg']), SYNOHW_CFG_DEFAULTS)];   // F107: 1/empty read as yes/no
 }
 
 /* scripts, the icon sprite, the boot time for the poller; once per page */

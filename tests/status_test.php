@@ -564,4 +564,30 @@ $bdg = function (?string $cfg) use ($plug, $root) {
 $bs = array_map($bdg, ["MAIN_BADGES=no\n", "MAIN_BADGES=\"no\"\n", "MAIN_BADGES='no'\n", "FAN_MODE=\"LOW\"\r\nMAIN_BADGES=no\r\n", "MAIN_BADGES=\"yes\"\n", "MAIN_BADGES=yes\n", "FAN_MODE=\"LOW\"\n", null]);
 ok('badges setting: MAIN_BADGES=no turns the Main page badges off with and without quotes (also in a file with CR LF line ends); yes, a file without the line and no file leave them on',
    $bs === ['off', 'off', 'off', 'off', 'on', 'on', 'on', 'on'], json_encode($bs));
+// 2026.12.18b (F107): an Apply (update.php's parse_ini_file) stores an unquoted no as "" and yes as "1"
+$bs = array_map($bdg, ["MAIN_BADGES=\"\"\n", "MAIN_BADGES=\"0\"\n", "MAIN_BADGES=\"off\"\n", "MAIN_BADGES=\"FALSE\"\n", "MAIN_BADGES=\"1\"\n", "MAIN_BADGES=\"on\"\n"]);
+ok('badges F107: "" / "0" / "off" / "FALSE" turn the badges off like no; "1" and "on" leave them on', $bs === ['off', 'off', 'off', 'off', 'on', 'on'], json_encode($bs));
+
+// 2026.12.18b (F107): the pages read 1/empty the way the daemon does (synohw_cfg_fix in scripts/synohw-lib.sh)
+$fx = synohw_cfg_fix(['BEEP_ON_START' => '', 'SHUTDOWN_ACTION' => '1', 'MACFIX' => '1', 'DEBUG' => 'TRUE', 'LED_HEALTH' => '0', 'AVR54_FIXED' => 'yes',
+  'AC_RECOVERY' => '1', 'WOL' => '', 'FAN_MODE' => '1', 'DS_DUTY' => '', 'SLEEP_BLINK' => '', 'OTHER' => '1', 'DX_MODE' => 'keep']);
+ok('cfg F107 (PHP): yes/no keys 1/empty/TRUE/0 -> yes/no, AC_RECOVERY/WOL 1/empty -> on/off; other keys (FAN_MODE, DS_DUTY, unknown) untouched',
+   $fx === ['BEEP_ON_START' => 'no', 'SHUTDOWN_ACTION' => 'yes', 'MACFIX' => 'yes', 'DEBUG' => 'yes', 'LED_HEALTH' => 'no', 'AVR54_FIXED' => 'yes',
+   'AC_RECOVERY' => 'on', 'WOL' => 'off', 'FAN_MODE' => '1', 'DS_DUTY' => '', 'SLEEP_BLINK' => '', 'OTHER' => '1', 'DX_MODE' => 'keep'], json_encode($fx));
+$fx = synohw_cfg_fix(['SLEEP_BLINK' => '', 'NEW_LEVEL' => '1'], ['SLEEP_BLINK' => 'yes', 'NEW_LEVEL' => 'low']);
+ok('cfg F107 (PHP): a key whose default is yes/no (a later key such as SLEEP_BLINK) is read the same way; other defaults change nothing', $fx === ['SLEEP_BLINK' => 'no', 'NEW_LEVEL' => '1'], json_encode($fx));
+$ov = json_decode(file_get_contents("$root/ov-normal.json"), true); $cf = $ov['cfg']; $keep = file_get_contents($cf);
+file_put_contents($cf, "FAN_MODE=\"LOW\"\nBEEP_ON_START=\"\"\nSHUTDOWN_ACTION=\"\"\nMACFIX=\"1\"\nAVR54_FIXED=\"yes\"\n");
+[$s, $h] = render('normal');
+$sys = synohw_sys_rows($s);
+ok('cfg F107: the DS2415+ cfg (MACFIX="1") is read as MACFIX yes on the page (udev row, not "absent (MACFIX=no)")', $s['cfg']['MACFIX'] === 'yes' && $s['cfg']['SHUTDOWN_ACTION'] === 'no' && strpos($sys['udev rule'], 'MACFIX=no') === false, $sys['udev rule']);
+ok('cfg F107: the running-config table says a value is stored as "1" and read as yes', strpos($h['cfgdiff'], '<td>MACFIX</td><td>yes</td><td>yes <span class="grey-text">(stored as "1"') !== false, $h['cfgdiff']);
+file_put_contents($cf, $keep);
+
+// 2026.12.18b (F105): the DS2415+ ALERT LED is never drawn lit, and the texts say the STATUS LED shows the ALERT band
+[$s, $h] = render('hot');
+ok('F105: hot (ALERT band) -> STATUS orange blinking, ALERT LED not drawn red, its title says it is not driven yet; no LA1/LA3 claim',
+   ($s['daemon']['state']['alert'] ?? '') === '1' && strpos($h['diagram'], 'ALERT LED: not driven by this plugin on the DS2415+ yet') !== false
+   && strpos($h['diagram'], 'ALERT LED: on') === false && strpos($h['diagram'], 'ALERT on') === false && strpos($h['daemon'], 'LA1') === false && strpos($h['daemon'], 'alert LED on') === false
+   && strpos($h['diagram'], 'STATUS LED: orange, blinking (set by this plugin: ALERT band)') !== false, '');
 exit($fails ? 1 : 0);

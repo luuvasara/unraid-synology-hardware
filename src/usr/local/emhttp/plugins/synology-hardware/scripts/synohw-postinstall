@@ -35,6 +35,14 @@ fi
 if [ ! -e "$CFG" ]; then cp "$HERE/../default/synology-hardware.cfg" "$CFG" || note "post-install: cannot seed $CFG"
 elif grep -q '^#' "$CFG"; then sed -i '/^#/d' "$CFG"   # 2026.10.24a/b seeded a '#' line; PHP's parse_ini_file rejects it
 fi
+# F107 (2026.12.18b): write every known key quoted, as update.php does, and read 1/empty back as yes/no, so the next Apply
+# on any tab no longer turns an unquoted yes/no into 1/empty. Only when something changes; the old file stays as .bak.
+synohw_cfg_normalise "$CFG"; r=$?
+case $r in
+  0) ;;
+  2) note "post-install: wrote the settings with quoted values (was: $SYNOHW_NORM_CHANGED); the previous file is $CFG.bak" ;;
+  *) note "post-install: could not rewrite $CFG with quoted values (rc $r); it is unchanged and the daemon still reads 1/empty as yes/no" ;;
+esac
 chmod 755 "$RC" "$K" "$HERE"/synohw-* 2>/dev/null; chmod 644 "$HERE/synohw-lib.sh" 2>/dev/null
 
 "$RC" macfix;  r=$?; [ $r = 0 ] || note "post-install: macfix returned $r (see syslog); continuing"

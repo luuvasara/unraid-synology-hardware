@@ -684,8 +684,10 @@ while :; do
       synohw_send "V$want_duty" && { cur_duty=$want_duty; last_fan=$now; fan_at=$EPOCHSECONDS; }
     fi
     if [ "$want_alert" != "$alert" ]; then
-      if [ "$want_alert" = 1 ]; then synohw_log "ALERT band reached"; synohw_send ';'; synohw_send LA1
-      else synohw_log "alert cleared"; synohw_send 8; synohw_send LA3; fi
+      # STATUS orange blinking in the ALERT band, green again when it clears. The front ALERT LED is not driven (F105: the
+      # MCU bytes LA1/LA3 did nothing on the DS2415+; DSM uses another path, not built here yet).
+      if [ "$want_alert" = 1 ]; then synohw_log "ALERT band reached"; synohw_send ';'
+      else synohw_log "alert cleared"; synohw_send 8; fi
       alert=$want_alert
     fi
     [ $((EPOCHSECONDS - last_dx)) -ge "$DX_PERIOD" ] && { dx_tick; last_dx=$EPOCHSECONDS; }   # before the history line: it carries the DX level

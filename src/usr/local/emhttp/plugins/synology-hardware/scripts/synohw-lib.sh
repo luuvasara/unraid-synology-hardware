@@ -87,16 +87,82 @@ synohw_load_cfg() {
   local f=${SYNOHW_CFG:-/boot/config/plugins/synology-hardware/synology-hardware.cfg} line k v
   [ -r "$f" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}
-    [[ $line =~ ^[[:space:]]*([A-Z_][A-Z0-9_]*)=(.*)$ ]] || continue
-    k=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
-    v=${v%%[[:space:]]#*}                          # trailing ' # comment'
-    v=${v%"${v##*[![:space:]]}"}                   # trailing blanks
-    [[ $v =~ ^\"(.*)\"$ || $v =~ ^\'(.*)\'$ ]] && v=${BASH_REMATCH[1]}
+    synohw_cfg_split "$line" || continue
+    k=$SYNOHW_K; v=$SYNOHW_V
     if synohw_cfg_ok "$k" "$v"; then printf -v "$k" '%s' "$v"
+    elif synohw_cfg_fix "$k" "$v"; then
+      printf -v "$k" '%s' "$REPLY"
+      synohw_log "cfg: reading $k='$v' as '$REPLY' (an Apply in the webGui stores an unquoted yes/no as 1/empty; the next plugin install writes it back quoted)"
     else synohw_log "cfg: ignoring $k='$v' (unknown key or bad value)"; fi
   done <"$f"
   return 0
+}
+
+# F107 (2026.12.18b): every Apply goes through Unraid's /update.php, which first re-reads this cfg with PHP parse_ini_file()
+# in its normal mode and then writes every key back quoted (update.php:82, :102-103). That mode turns an UNQUOTED
+# yes/on/true into "1" and no/off/false into "" (PHP manual, parse_ini_file). The first plugin version shipped an unquoted
+# default cfg, so a unit installed then holds MACFIX="1", BEEP_ON_START="" after its first Apply on any tab.
+# synohw_cfg_bool VALUE: REPLY=yes|no for a boolean spelling (any case), rc 1 for anything else.
+synohw_cfg_bool() {
+  case "${1,,}" in
+    yes|1|true|on)   REPLY=yes ;;
+    no|''|0|false|off) REPLY=no ;;
+    *) REPLY=; return 1 ;;
+  esac
+}
+# synohw_cfg_fix KEY VALUE: for a VALUE the key's check refuses, REPLY = the canonical form of its boolean spelling when that
+# form passes the check: yes/no for the yes/no keys (any key whose check is yes|no, so new keys need nothing here), on/off for
+# AC_RECOVERY and WOL. rc 1 (REPLY empty) when VALUE is no boolean spelling or the key takes no boolean.
+synohw_cfg_fix() {
+  local k=$1
+  synohw_cfg_bool "$2" || return 1
+  synohw_cfg_ok "$k" "$REPLY" && return 0
+  [ "$REPLY" = yes ] && REPLY=on || REPLY=off
+  synohw_cfg_ok "$k" "$REPLY" && return 0
+  REPLY=; return 1
+}
+# synohw_cfg_canon FILE: prints the file with every KNOWN key whose value passes its check (directly or through
+# synohw_cfg_fix) written as KEY="value", the way update.php writes it; every other line (unknown keys, values the check
+# refuses, blank lines) is printed unchanged. Used by synohw_cfg_normalise (post-install).
+synohw_cfg_canon() {
+  local raw
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    if synohw_cfg_split "$raw"; then
+      if synohw_cfg_ok "$SYNOHW_K" "$SYNOHW_V"; then printf '%s="%s"\n' "$SYNOHW_K" "$SYNOHW_V"; continue; fi
+      if synohw_cfg_fix "$SYNOHW_K" "$SYNOHW_V"; then printf '%s="%s"\n' "$SYNOHW_K" "$REPLY"; continue; fi
+    fi
+    printf '%s\n' "$raw"
+  done <"$1"
+}
+# synohw_cfg_normalise FILE (post-install, F107): rewrite FILE as synohw_cfg_canon prints it, only when that differs, so the
+# next Apply's parse_ini_file has no unquoted yes/no left to turn into 1/empty. The old file is kept as FILE.bak; the new one
+# is written to a temp file in the same folder and renamed over FILE, so a failure at any step leaves FILE as it was.
+# rc 0 = nothing to change, 2 = rewritten, 1 = failed (FILE unchanged). SYNOHW_NORM_CHANGED = the changed lines, old form.
+synohw_cfg_normalise() {
+  local f=$1 tmp a b
+  SYNOHW_NORM_CHANGED=
+  [ -f "$f" ] || return 0
+  tmp=$(mktemp "${f%/*}/.${f##*/}.XXXXXX") || return 1
+  if ! synohw_cfg_canon "$f" >"$tmp"; then rm -f "$tmp"; return 1; fi
+  if cmp -s "$f" "$tmp"; then rm -f "$tmp"; return 0; fi
+  while IFS= read -r a <&4 && IFS= read -r b <&5; do
+    [ "$a" = "$b" ] || SYNOHW_NORM_CHANGED+="${SYNOHW_NORM_CHANGED:+ }${a%$'\r'}"
+  done 4<"$f" 5<"$tmp"
+  chmod --reference="$f" "$tmp" 2>/dev/null || :   # /boot is vfat: it has no modes to copy, which is fine
+  if ! cp -p "$f" "$f.bak"; then rm -f "$tmp"; return 1; fi
+  if ! mv -f "$tmp" "$f"; then rm -f "$tmp"; return 1; fi
+  return 2
+}
+# synohw_cfg_split LINE: SYNOHW_K / SYNOHW_V = key and value of a KEY=value line the way the daemon reads it (CR, a trailing
+# ' # comment', trailing blanks and one pair of quotes removed); rc 1 for any other line. One parser for load and canon.
+synohw_cfg_split() {
+  local line=${1%$'\r'} v
+  [[ $line =~ ^[[:space:]]*([A-Z_][A-Z0-9_]*)=(.*)$ ]] || return 1
+  SYNOHW_K=${BASH_REMATCH[1]}; v=${BASH_REMATCH[2]}
+  v=${v%%[[:space:]]#*}                          # trailing ' # comment'
+  v=${v%"${v##*[![:space:]]}"}                   # trailing blanks
+  [[ $v =~ ^\"(.*)\"$ || $v =~ ^\'(.*)\'$ ]] && v=${BASH_REMATCH[1]}
+  SYNOHW_V=$v
 }
 
 # Logging goes to syslog (Unraid: /var/log/syslog) with tag synology-hardware. `logger` is looked up in PATH.
@@ -112,11 +178,14 @@ synohw_debug() { [ "${DEBUG:-no}" = yes ] && synohw_log "$@"; return 0; }
 #   '1' (CPU grants power-off) and 'C' (system reset): never measured, can power the box off.
 #   '3' (long beep): expected, never seen on the wire.
 #   'M','P','Q' (LED brightness) and '=': measured but not needed; keep the list small.
+#   'LA1'/'LA2'/'LA3' (DSM's ALERT_LED on/blink/off, F105, 2026.12.18b): the DS2415+ front ALERT LED stayed dark for LA1 and
+#   LA3 on camera (3 runs; 0 of 330 frames lit in the last one), and LA2 ends in the buzzer byte '2'. DSM drives that LED
+#   through a chipset pin instead (its synobios driver), which this plugin does not do yet.
 # V is clamped to 10..99 so a bug can never stop the fan (scemd's lowest step is 20).
 synohw_safe() {
   case "$1" in
     2|,|.|4|5|6|7|8|9|:|\;|@|A|B|l|k|q|p|s|r|u|t|O) return 0 ;;
-    LA[123]|LE[123]) return 0 ;;
+    LE[123]) return 0 ;;
     W20) return 0 ;;
     V[1-9][0-9]) return 0 ;;
   esac

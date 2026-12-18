@@ -370,7 +370,7 @@ for name, fn in SC.items():
     try: fn()
     except Exception as e: check(f"scenario {name} raised", False, repr(e))
 rc("stop")
-allowed = re.compile(r"^(?:[2,.4-9:;@ABlkqpsrutO]|LA[123]|LE[123]|W20|V[1-9]\d)$")
+allowed = re.compile(r"^(?:[2,.4-9:;@ABlkqpsrutO]|LE[123]|W20|V[1-9]\d)$")   # 2026.12.18b: no LA1-LA3 (F105)
 bad = [t for t in toks() if not allowed.match(t)]
 check("every byte on the wire is allow-listed and no V below 10 ever left the daemon", not bad, str(bad))
 print("RESULT:", "ALL PASS" if not fails else f"{fails} FAILED")

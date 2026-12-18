@@ -130,10 +130,10 @@ check("disk 47 -> V40", wait_for(lambda: "V40" in toks(mark)), str(toks(mark)))
 mark = len(events); set_disk(55)                       # -> step 54 => 99 %
 check("disk 55 -> V99, no alert yet", wait_for(lambda: "V99" in toks(mark)) and ";" not in toks(mark), str(toks(mark)))
 mark = len(events); set_disk(60)                       # alert band 58
-check("disk 60 -> orange blink ';' + LA1", wait_for(lambda: ";" in toks(mark) and "LA1" in toks(mark)), str(toks(mark)))
+check("disk 60 -> orange blink ';', no LA1 (F105: the ALERT LED is not driven)", wait_for(lambda: ";" in toks(mark)) and (time.sleep(0.5) or not any(t.startswith("LA") for t in toks(mark))), str(toks(mark)))
 mark = len(events); set_disk(53)                       # below 54 by 1 only: hysteresis keeps 99
 time.sleep(2.5)
-check("disk 53 -> fan stays 99 (hysteresis 2 C), alert cleared", "V70" not in toks(mark) and "V40" not in toks(mark) and "LA3" in toks(mark), str(toks(mark)))
+check("disk 53 -> fan stays 99 (hysteresis 2 C), alert cleared: green '8', no LA3", "V70" not in toks(mark) and "V40" not in toks(mark) and "8" in toks(mark) and not any(t.startswith("LA") for t in toks(mark)), str(toks(mark)))
 mark = len(events); set_disk(45)
 check("disk 45 -> steps down (V70 or lower)", wait_for(lambda: any(t in toks(mark) for t in ("V70", "V40"))), str(toks(mark)))
 mark = len(events); set_disk(None); set_cpu(None)
@@ -141,7 +141,7 @@ check("no temperature at all -> V99 (conservative)", wait_for(lambda: "V99" in t
 mark = len(events); set_cpu(50)
 check("only cpu readable -> floor V70 (MIDDLE)", wait_for(lambda: "V70" in toks(mark)), str(toks(mark)))
 mark = len(events); set_cpu(88)
-check("cpu 88 -> V99 + alert", wait_for(lambda: "V99" in toks(mark) and "LA1" in toks(mark)), str(toks(mark)))
+check("cpu 88 -> V99 + alert (orange blink ';', no LA1)", wait_for(lambda: "V99" in toks(mark) and ";" in toks(mark)) and (time.sleep(0.5) or not any(t.startswith("LA") for t in toks(mark))), str(toks(mark)))
 
 os.write(master, b"K")
 check("MCU->host byte K logged to syslog (tag synology-hardware)", wait_for(lambda: "synology-hardware: MCU byte 0x4b" in open(f"{tmp}/log").read()))
@@ -183,7 +183,7 @@ check("no state/history tmp file left behind", not os.path.exists(f"{tmp}/run/st
 
 # only allow-listed tokens ever appeared
 import importlib.util
-allowed = re.compile(r"^(?:[2,.4-9:;@ABlkqpsrutO]|LA[123]|LE[123]|W20|V[1-9]\d)$")
+allowed = re.compile(r"^(?:[2,.4-9:;@ABlkqpsrutO]|LE[123]|W20|V[1-9]\d)$")   # 2026.12.18b: no LA1-LA3 (F105)
 bad = [t for t in toks() if not allowed.match(t)]
 check("every byte on the wire is allow-listed", not bad, str(bad))
 

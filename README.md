@@ -24,7 +24,7 @@ Other models are not supported; the Report tab exists to collect what other unit
 | | |
 |---|---|
 | Fans of the DS2415+ | through the front-panel microcontroller (`ttyS1`, ASCII bytes measured under DSM): DSM's own fan tables (LOW or HIGH), duty from the hottest disk and the CPU, sleeping disks are never woken; manual mode with a floor |
-| LEDs | power and status LEDs; status orange and the alert LED in DSM's alert band; orange bay LEDs from disk health (with the expansion driver) |
+| LEDs | power and status LEDs; status orange blinking in DSM's alert band (the front ALERT LED is not driven by the plugin on the DS2415+ yet); orange bay LEDs from disk health (with the expansion driver) |
 | Safety | an allow-list: the power-off (`1`), reset (`C`) and long-beep (`3`) bytes are never sent, the fan is never set below 10 % |
 | MAC addresses | the onboard NICs come up with Intel's placeholder MAC under any OS but DSM; the plugin reads the real MACs from the DOM, read-only, and applies them at boot (udev rule on the flash) |
 | DX1215 fans | through the Synology Expansion driver: DSM's DX1215 table (low/middle/full) on the DX1215 disks, full on a fan alarm, never stop |

@@ -9,7 +9,9 @@ Link="nav-user"
  * 2026.12.11c: the value is read as written (INI_SCANNER_RAW): the default mode turns a bare no into an empty string, so a line
  * typed by hand without quotes left the badges on. */
 $synohw_b = @parse_ini_file('/boot/config/plugins/synology-hardware/synology-hardware.cfg', false, INI_SCANNER_RAW) ?: [];
-if (($task ?? '') === 'Main' && trim((string)($synohw_b['MAIN_BADGES'] ?? 'yes'), " \t\r\"'") !== 'no'):
+/* 2026.12.18b (F107): an Apply stores an unquoted no as "", and a line typed by hand may say 0, false or off: all of them mean no, as in the
+ * daemon (synohw_cfg_fix) and the other pages (synohw_cfg_fix in include/synohw-status.php, not loaded here to keep this light). */
+if (($task ?? '') === 'Main' && !in_array(strtolower(trim((string)($synohw_b['MAIN_BADGES'] ?? 'yes'), " \t\r\"'")), ['no', '', '0', 'false', 'off'], true)):
   $synohw_v = @filemtime("$docroot/plugins/synology-hardware/js/synohw-badges.js") ?: 0;
 ?>
 <style>
