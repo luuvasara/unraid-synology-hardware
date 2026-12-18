@@ -18,7 +18,7 @@
 - Settings, Synology Hardware: a live drawing of both units, bay map, temperatures, history graphs, a hardware inventory and bay badges on the Main page.
 - A Report tab that anonymises what your unit looks like, for support of other models.
 
-For a DX1215 and the bay LEDs, install the companion plugin, the Synology Expansion Unit Driver.
+For a DX1215 and the bay LEDs, install the companion plugin, Synology Expansion.
 
 Experimental. Only the DS2415+ and DX1215 are supported.</Overview>
 </Plugin>

@@ -223,7 +223,7 @@ function synohw_dx_verdict(array $s): array {
 function synohw_dx_link(array $s): string {
   $x = $s['dx'];
   return $x['plugin_installed'] && $x['plugin_name'] === 'synology-expansion'
-    ? '<a href="/Utilities/SynologyExpansion">' . synohw_h('Synology Expansion Unit Driver page') . '</a> (its own checks and raw registers)' : '';
+    ? '<a href="/Utilities/SynologyExpansion">' . synohw_h('Synology Expansion page') . '</a> (its own checks and raw registers)' : '';
 }
 
 /* ---------------- shared facts ---------------- */
@@ -750,13 +750,13 @@ function synohw_render_leds(array $s, string $box): string {
   foreach (synohw_box_disks($s, $box) as $d) if ($d['bay'] !== null) $byBay[$d['bay']] = $d;
   $o = '';
   if (!$bays) {
-    return '<p class="grey-text whitespace-normal">' . ($s['dx']['loaded'] ?? false ? 'The synology_dx driver is loaded but shows no LED state for the ' . synohw_h($name) . ($box === 'ds' ? ' (no 88SE9215 attached: it was loaded without ds_leds=1)' : ' (no port multiplier identified)') : 'The synology_dx driver (Synology Expansion Unit Driver plugin) is not loaded: the bay LEDs are not driven.') . '</p>';
+    return '<p class="grey-text whitespace-normal">' . ($s['dx']['loaded'] ?? false ? 'The synology_dx driver is loaded but shows no LED state for the ' . synohw_h($name) . ($box === 'ds' ? ' (no 88SE9215 attached: it was loaded without ds_leds=1)' : ' (no port multiplier identified)') : 'The synology_dx driver (Synology Expansion plugin) is not loaded: the bay LEDs are not driven.') . '</p>';
   }
   $age = $L['at'] !== null ? max(0, $s['now'] - $L['at']) : null;
   $o .= '<p class="whitespace-normal">' . ($L['at'] === null ? '<span class="orange-text">No health record yet: the daemon is not running, so orange is not set from disk health.</span>'
         : ($L['policy'] === 'yes' ? 'Orange is set from disk health by this plugin\'s daemon (last evaluated ' . synohw_h($age) . ' s ago).' : 'Orange from disk health is <b>off</b> (LED_HEALTH=no): the daemon sets no fault bit.'))
      . ($box === 'ds' ? ' Orange enable (PCH GPIO 49): ' . ($L['pch'] === '1' ? synohw_orb('green') . 'high' : synohw_orb('yellow') . '<span class="orange-text">not high' . ($L['pch_state'] !== '' ? ' (' . synohw_h($L['pch_state']) . ')' : '') . '</span>') . '.' : '')
-     . ' Switch the bay LEDs on or off: <a href="/Utilities/SynologyExpansion">Utilities, Synology Expansion Unit Driver</a>, Bay LED settings.</p>';
+     . ' Switch the bay LEDs on or off: <a href="/Utilities/SynologyExpansion">Utilities, Synology Expansion</a>, Bay LED settings.</p>';
   $word = ['on' => '', 'off' => 'off', 'blocked' => 'set, cannot light', 'unknown' => 'unknown'];
   $o .= '<div class="TableContainer--no-min-width"><table class="unraid synohw-leds"><thead><tr><td>Bay</td><td>Disk</td><td>Green</td><td>Orange</td><td>Health</td></tr></thead><tbody>';
   foreach ($bays as $b => $x) {

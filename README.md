@@ -7,13 +7,13 @@ that a Synology NAS can run a plain Linux with all its hardware working, and it 
 to get another system booting on the box in the first place. Start there.
 
 Once Unraid runs, this plugin and its companion, the
-[Synology Expansion Unit Driver](https://github.com/luuvasara/unraid-synology-expansion), add the
+[Synology Expansion](https://github.com/luuvasara/unraid-synology-expansion), add the
 Synology hardware support that Unraid does not have. They are maintained and hosted here;
 they are not part of synodeb.
 
 ## Companion plugin
 
-**[Synology Expansion Unit Driver](https://github.com/luuvasara/unraid-synology-expansion)** adds the kernel driver for the DX1215 expansion unit: its fan level and alarms, power status, unit model and the bay LEDs, which this plugin reads and uses.
+**[Synology Expansion](https://github.com/luuvasara/unraid-synology-expansion)** adds the kernel driver for the DX1215 expansion unit: its fan level and alarms, power status, unit model and the bay LEDs, which this plugin reads and uses.
 It is needed for a DX1215 and for the bay LEDs. The DS2415+ fans, status LEDs and MAC addresses work without it.
 
 Status: experimental. Supported: the DS2415+ (Intel Atom C2538) and the DX1215 expansion unit.
@@ -27,7 +27,7 @@ Other models are not supported; the Report tab exists to collect what other unit
 | LEDs | power and status LEDs; status orange and the alert LED in DSM's alert band; orange bay LEDs from disk health (with the expansion driver) |
 | Safety | an allow-list: the power-off (`1`), reset (`C`) and long-beep (`3`) bytes are never sent, the fan is never set below 10 % |
 | MAC addresses | the onboard NICs come up with Intel's placeholder MAC under any OS but DSM; the plugin reads the real MACs from the DOM, read-only, and applies them at boot (udev rule on the flash) |
-| DX1215 fans | through the Expansion Unit Driver: DSM's DX1215 table (low/middle/full) on the DX1215 disks, full on a fan alarm, never stop |
+| DX1215 fans | through the Synology Expansion driver: DSM's DX1215 table (low/middle/full) on the DX1215 disks, full on a fan alarm, never stop |
 | Settings page | Settings, Synology Hardware: tabs for both units with a live front/rear drawing and bay map, temperatures, history graphs, a hardware inventory, known issues and firmware versions; bay badges on the Main page |
 | Report | a read-only collector whose output is anonymised on the server (serials, MACs, WWNs, UUIDs, labels, hostname, IPs, user names become placeholders) and can be copied, downloaded or opened as a GitHub issue here |
 
@@ -36,7 +36,7 @@ Other models are not supported; the Report tab exists to collect what other unit
 | Model | State |
 |---|---|
 | DS2415+ (Intel Atom C2538) | supported: fans, LEDs, MACs, bay map, inventory |
-| DX1215 expansion unit | supported, through the Synology Expansion Unit Driver plugin |
+| DX1215 expansion unit | supported, through the Synology Expansion plugin |
 | other C2538 units (DS415+, DS1515+, DS1815+, RS815(RP)+, RS2416(RP)+) | not supported yet; please send a report from the Report tab |
 
 ### Known limits
@@ -82,7 +82,7 @@ Unraid webGui: **Plugins, Install Plugin**, paste
     https://raw.githubusercontent.com/luuvasara/unraid-synology-hardware/main/synology-hardware.plg
 
 or on the console: `plugin install https://raw.githubusercontent.com/luuvasara/unraid-synology-hardware/main/synology-hardware.plg`.
-Install the [Synology Expansion Unit Driver](https://github.com/luuvasara/unraid-synology-expansion)
+Install the [Synology Expansion](https://github.com/luuvasara/unraid-synology-expansion) plugin
 too if a DX1215 is attached (and for the bay LEDs).
 
 The package (`packages/synology-hardware-<version>-x86_64-1.txz`) is downloaded from this
@@ -144,7 +144,7 @@ repository starts at its first export (2026-10-26).
   https://github.com/luuvasara/synodeb. The worked example "Unraid from a USB stick through stage-1"
   there (branch `boot/06-docs-unraid-example`, `docs/stage1-unraid.md`) shows the `stage2.conf` for an
   Unraid stick.
-- The companion [Synology Expansion Unit Driver](https://github.com/luuvasara/unraid-synology-expansion)
+- The companion [Synology Expansion](https://github.com/luuvasara/unraid-synology-expansion)
   plugin carries the `synology_dx` kernel module (source and build script in that repository).
 - [uPlot](https://github.com/leeoniya/uPlot) 1.6.32 (MIT) by Leon Sorokin, vendored under
   `src/usr/local/emhttp/plugins/synology-hardware/vendor/uplot-1.6.32/` with its LICENSE.

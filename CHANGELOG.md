@@ -2,6 +2,11 @@
 
 Copied by the build from the <CHANGES> block of synology-hardware.plg; edit the .plg, not this file.
 
+## 2026.12.18a
+- The companion plugin is now called Synology Expansion (was Synology Expansion Unit Driver): the DS2415+ and DX1215 tabs, the About tab and the install message use the new name.
+- The author is luuvasara, on the Plugins page (was "synology-hardware project") and on the About tab ("Synology Hardware is by luuvasara.").
+- No change in what the plugin does.
+
 ## 2026.12.13a
 - Report: a drive's serial number no longer stays readable when Unraid's disk id ends in the drive's WWN (fixed in 2026.12.11c, published with this release). A report made with an earlier version can show such a serial: read it before posting.
 - This release also carries the changes of 2026.12.11a, 2026.12.11b and 2026.12.11c below, which were not published on their own.

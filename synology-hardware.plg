@@ -1,21 +1,27 @@
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
   <!ENTITY name    "synology-hardware">
-  <!ENTITY version "2026.12.13a">
+  <!ENTITY author  "luuvasara">
+  <!ENTITY version "2026.12.18a">
   <!ENTITY gitURL  "https://raw.githubusercontent.com/luuvasara/unraid-synology-hardware/main">
   <!ENTITY pluginURL "&gitURL;/synology-hardware.plg">
   <!ENTITY pkg     "synology-hardware-&version;-x86_64-1.txz">
   <!ENTITY pkgURL  "&gitURL;/packages/&pkg;">
-  <!ENTITY md5     "288a4155ee1de95df4f00ed00eb4f6bc">
+  <!ENTITY md5     "c9b4cfba77117b7ecc940146a56c3bc2">
 ]>
 <!-- Written: 2026-10-24. Hardware support for the Synology DS2415+ (front-panel MCU, fan, LEDs, real MACs).
      Install: Plugins, Install Plugin, https://raw.githubusercontent.com/luuvasara/unraid-synology-hardware/main/synology-hardware.plg
      (or plugin install <that URL>); the package is downloaded from packages/ in the same repository and
      MD5-checked. Bump &version; on EVERY change.
      &md5; is filled in by build.sh from the built txz; never edit it by hand. -->
-<PLUGIN name="&name;" author="synology-hardware project" version="&version;" min="7.0.0" launch="Settings/SynologyHW" icon="synology-hardware.png" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-synology-hardware/issues">
+<PLUGIN name="&name;" author="&author;" version="&version;" min="7.0.0" launch="Settings/SynologyHW" icon="synology-hardware.png" pluginURL="&pluginURL;" support="https://github.com/luuvasara/unraid-synology-hardware/issues">
 
 <CHANGES>
+###2026.12.18a
+- The companion plugin is now called Synology Expansion (was Synology Expansion Unit Driver): the DS2415+ and DX1215 tabs, the About tab and the install message use the new name.
+- The author is luuvasara, on the Plugins page (was "synology-hardware project") and on the About tab ("Synology Hardware is by luuvasara.").
+- No change in what the plugin does.
+
 ###2026.12.13a
 - Report: a drive's serial number no longer stays readable when Unraid's disk id ends in the drive's WWN (fixed in 2026.12.11c, published with this release). A report made with an earlier version can show such a serial: read it before posting.
 - This release also carries the changes of 2026.12.11a, 2026.12.11b and 2026.12.11c below, which were not published on their own.
@@ -192,7 +198,7 @@ done
 /usr/local/emhttp/plugins/&name;/scripts/synohw-postinstall || logger -t &name; "post-install returned $? (ignored)"
 MODE=; OLD=
 read -r MODE OLD 2&gt;/dev/null &lt;/var/run/&name;/install-from
-FIRST_RUN="Settings, Synology Hardware shows both units. Install the Synology Expansion Unit Driver too if a DX1215 is attached." \
+FIRST_RUN="Settings, Synology Hardware shows both units. Install the Synology Expansion plugin too if a DX1215 is attached." \
   /usr/local/emhttp/plugins/&name;/kit/install-notes.sh "&version;" "$MODE" "$OLD" || true
 rm -f /var/run/&name;/install-from
 exit 0
